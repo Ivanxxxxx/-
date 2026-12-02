@@ -1,19 +1,16 @@
-import type { Door, SceneType, Seat, TableItem, TableShape } from '../types';
-import { uid } from '../types';
+import type { SceneType, Seat, TableItem, TableShape } from '../types';
+import { seatLabel, uid } from '../types';
 
-const CN_NUM = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
-/** 数字转中文（1-99），用于宾客位次标签 */
-function cnNumber(n: number): string {
-  if (n < 10) return CN_NUM[n];
-  const tens = Math.floor(n / 10);
-  const ones = n % 10;
-  return (tens === 1 ? '十' : CN_NUM[tens] + '十') + (ones ? CN_NUM[ones] : '');
+/** 从位次标签中解析数字：主位=1，"N号位"=N */
+export function seatOrderNumber(seat: Seat): number {
+  if (seat.role === 'host') return 1;
+  const m = seat.etiquette.match(/(\d+)/);
+  return m ? Number(m[1]) : 999;
 }
-/** 第 guestIndex 位宾客的礼仪标签：1=主宾, 2=副主宾, 3+=三宾/四宾… */
-function guestLabel(i: number): string {
-  if (i === 1) return '主宾';
-  if (i === 2) return '副主宾';
-  return `${cnNumber(i)}宾`;
+
+/** 按位次排序座位（1号位、2号位…） */
+export function orderedSeats(table: TableItem): Seat[] {
+  return [...table.seats].sort((a, b) => seatOrderNumber(a) - seatOrderNumber(b) || a.index - b.index);
 }
 
 /** 场景 → 桌型：圆桌=round，长桌/会议=rect，大会堂=theater */
@@ -78,66 +75,52 @@ export function createTable(
   };
 }
 
-/** 门口相对桌心的方向角（弧度，屏幕坐标 y 向下） */
-function directionFromDoor(table: TableItem, doors: Door[]): number {
-  if (!doors.length) return -Math.PI / 2; // 默认上方为主位
-  const door = [...doors].sort(
-    (a, b) => Math.hypot(a.x - table.x, a.y - table.y) - Math.hypot(b.x - table.x, b.y - table.y),
-  )[0];
-  // 主位在门口的对面：从桌心指向"远离门口"的方向
-  return Math.atan2(table.y - door.y, table.x - door.x);
-}
-
-function angleDiff(a: number, b: number) {
-  return Math.abs(((a - b + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
-}
-
 /**
- * 按中式接待礼仪为单桌分配席位：
- * 主位正对门口；以主位为起点顺时针（屏幕坐标），右侧为尊依次
- * 主宾、副主宾、三宾…；主位正对面为主陪。
- * 每个座位都会得到 etiquette 标签，与桌人数无关。
+ * 按用户指定的主位为单桌分配位次（不看门口）：
+ * 主位 = 1号位；以主位为起点，右手（屏幕顺时针）依次 2、4、6…，
+ * 左手（屏幕逆时针）依次 3、5、7…，左右交替编号。
+ * @param table 桌子
+ * @param hostSeatId 指定为主位的座位 id；不传则沿用现有主位或取第一个座位
  */
-export function assignRoles(table: TableItem, doors: Door[]): TableItem {
+export function assignRoles(table: TableItem, hostSeatId?: string): TableItem {
   if (!table.seats.length) return table;
-  const seats = table.seats.map((s) => ({ ...s, etiquette: '' }));
-  const hostAngleValue = directionFromDoor(table, doors);
+  const seats = table.seats.map((s) => ({ ...s, etiquette: '', role: 'guest' as Seat['role'] }));
 
-  // 按与目标角度的接近程度排序，确定主位
-  const byAngle = [...seats].sort(
-    (a, b) => angleDiff(Math.atan2(a.ay, a.ax), hostAngleValue) - angleDiff(Math.atan2(b.ay, b.ax), hostAngleValue),
-  );
-  const host = byAngle[0];
+  // 确定主位座位
+  let host = hostSeatId ? seats.find((s) => s.id === hostSeatId) : undefined;
+  if (!host) host = seats.find((s) => s.role === 'host');
+  if (!host) host = seats[0];
   const hostA = Math.atan2(host.ay, host.ax);
-  const assigned = new Set<string>([host.id]);
   host.role = 'host';
-  host.etiquette = '主位';
+  host.etiquette = seatLabel(1);
 
-  // 顺时针方向的宾客序列：以主位角度为起点，角度差从小到大（右侧为尊）
-  const guests = [...seats]
-    .filter((s) => s.id !== host.id)
-    .sort((a, b) => {
-      const da = (Math.atan2(a.ay, a.ax) - hostA + Math.PI * 2) % (Math.PI * 2);
-      const db = (Math.atan2(b.ay, b.ax) - hostA + Math.PI * 2) % (Math.PI * 2);
-      return da - db;
-    });
+  // 其余座位按与主位的顺时针角距排序
+  const others = seats.filter((s) => s.id !== host!.id);
+  const cwDist = (s: Seat) => (Math.atan2(s.ay, s.ax) - hostA + Math.PI * 4) % (Math.PI * 2);
+  const clockwise = [...others].sort((a, b) => cwDist(a) - cwDist(b)); // 右手侧：2,4,6…
+  const counter = [...others].sort((a, b) => cwDist(b) - cwDist(a));  // 左手侧：3,5,7…
 
-  // 宾客序列从"主宾"开始，一直排到末位（支持任意人数桌）
-  let guestIndex = 1;
-  for (const seat of guests) {
-    seat.etiquette = guestLabel(guestIndex);
-    seat.role = guestIndex === 1 ? 'chief' : guestIndex === 2 ? 'deputy' : 'guest';
-    assigned.add(seat.id);
-    guestIndex++;
-  }
-
-  // 主陪：主位正对面（若无空位则取最后一位宾客）
-  const opposite = [...seats].sort(
-    (a, b) => angleDiff(Math.atan2(a.ay, a.ax), hostA + Math.PI) - angleDiff(Math.atan2(b.ay, b.ax), hostA + Math.PI),
-  ).find((s) => s.id !== host.id && s.etiquette !== '主宾');
-  if (opposite) {
-    opposite.role = 'companion';
-    opposite.etiquette = '主陪';
+  const assigned = new Set<string>([host.id]);
+  let number = 2;
+  let ci = 0;
+  let di = 0;
+  while (assigned.size < seats.length) {
+    // 右手一个
+    while (ci < clockwise.length && assigned.has(clockwise[ci].id)) ci++;
+    if (ci < clockwise.length) {
+      clockwise[ci].etiquette = seatLabel(number++);
+      assigned.add(clockwise[ci].id);
+      ci++;
+    }
+    if (assigned.size >= seats.length) break;
+    // 左手一个
+    while (di < counter.length && assigned.has(counter[di].id)) di++;
+    if (di < counter.length) {
+      counter[di].etiquette = seatLabel(number++);
+      assigned.add(counter[di].id);
+      di++;
+    }
+    if (ci >= clockwise.length && di >= counter.length) break;
   }
 
   return { ...table, seats };

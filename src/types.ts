@@ -1,6 +1,7 @@
 export type SceneType = 'round' | 'long' | 'meeting' | 'auditorium';
 export type TableShape = 'round' | 'rect' | 'theater';
-export type SeatRole = 'host' | 'chief' | 'deputy' | 'companion' | 'guest';
+export type SeatRole = 'host' | 'guest';
+export type DoorKind = 'single' | 'double' | 'triple' | 'four';
 
 export interface Seat {
   id: string;
@@ -34,6 +35,7 @@ export interface Door {
   x: number;
   y: number;
   side: 'top' | 'bottom' | 'left' | 'right';
+  kind: DoorKind;
   label: string;
 }
 
@@ -73,10 +75,8 @@ export interface Plan {
   updatedAt: number;
 }
 
-/** 接待礼仪席位：按主位顺时针，右侧为尊 */
-export const ETIQUETTE_ORDER: string[] = [
-  '主位', '主宾', '副主宾', '三宾', '四宾', '五宾', '六宾', '七宾', '八宾', '九宾', '十宾',
-];
+/** 位次标签：主位=1号位，右手2号位、左手3号位，左右交替依次编号 */
+export const seatLabel = (n: number): string => (n === 1 ? '主位' : `${n}号位`);
 
 export interface ProjectData {
   name: string;
@@ -88,18 +88,19 @@ export interface ProjectData {
 
 export const ROLE_LABEL: Record<SeatRole, string> = {
   host: '主位',
-  chief: '主宾',
-  deputy: '副主宾',
-  companion: '主陪',
   guest: '宾客',
 };
 
 export const ROLE_COLOR: Record<SeatRole, string> = {
   host: '#d97757',
-  chief: '#b8860b',
-  deputy: '#6a9bcc',
-  companion: '#788c5d',
   guest: '#b0aea5',
+};
+
+export const DOOR_KIND_LABEL: Record<DoorKind, string> = {
+  single: '单开门',
+  double: '双开门',
+  triple: '三开门',
+  four: '四开门',
 };
 
 export const SCENE_LABEL: Record<SceneType, string> = {

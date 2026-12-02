@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import {
   Camera, ChevronDown, Copy, DoorOpen, FileJson, Grid2X2, ImagePlus, LayoutGrid,
-  Plus, Redo2, Sparkles, Trash2, Undo2, Upload, ClipboardList,
+  Plus, Redo2, Sparkles, Trash2, Undo2, Upload, ClipboardList, Hash,
 } from 'lucide-react';
-import type { SceneType } from '../types';
-import { SCENE_LABEL } from '../types';
+import type { DoorKind, SceneType } from '../types';
+import { DOOR_KIND_LABEL, SCENE_LABEL } from '../types';
 import { useStore } from '../store';
 import { captureCanvas, exportProject } from '../lib/export';
 
@@ -22,6 +22,7 @@ export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBat
   const {
     project, past, future, undo, redo, addTable, setProjectName, loadSample,
     switchPlan, duplicatePlan, deletePlan, renamePlan, autoSeat, applyDoorRoles, clearAllSeats, clearAllTables, changeScene, notify,
+    doorKind, setDoorKind,
   } = useStore();
   const [planMenu, setPlanMenu] = useState(false);
   const [capturing, setCapturing] = useState(false);
@@ -140,8 +141,15 @@ export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBat
         <button type="button" className="btn py-1 text-xs font-medium text-accent" onClick={onRosterImport}><ClipboardList size={13} /> 按名单建桌排位</button>
         <button type="button" className="btn btn-ghost py-1 text-xs" onClick={onFloorPlan}><ImagePlus size={13} /> 上传平面图</button>
         <button type="button" className="btn btn-ghost py-1 text-xs text-red-500 hover:text-red-600" onClick={() => { if (window.confirm('确定清除当前方案的所有桌子吗？此操作可撤销。')) clearAllTables(); }}><Trash2 size={13} /> 清空桌子</button>
-        <button type="button" className={`btn btn-ghost py-1 text-xs ${placingDoor ? 'bg-accent text-white hover:bg-accent hover:text-white' : ''}`} onClick={() => setPlacingDoor(!placingDoor)}><DoorOpen size={13} /> 设置门口</button>
-        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={applyDoorRoles}><DoorOpen size={13} /> 生成主位</button>
+        <div className="flex items-center gap-0.5 rounded-lg border border-stone-200 px-1.5 py-0.5">
+          <DoorOpen size={12} className="text-stone-400" />
+          <select value={doorKind} onChange={(e) => setDoorKind(e.target.value as DoorKind)} title="门口形状"
+            className="bg-transparent text-[11px] text-stone-600 outline-none">
+            {(Object.keys(DOOR_KIND_LABEL) as DoorKind[]).map((k) => <option key={k} value={k}>{DOOR_KIND_LABEL[k]}</option>)}
+          </select>
+          <button type="button" className={`rounded px-1.5 py-0.5 text-[11px] ${placingDoor ? 'bg-accent text-white' : 'text-stone-600 hover:bg-stone-100'}`} onClick={() => setPlacingDoor(!placingDoor)}>放置</button>
+        </div>
+        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={applyDoorRoles} title="按当前主位重新生成 1、2、3… 号位"><Hash size={13} /> 重排位次</button>
         <div className="mx-2 h-5 w-px bg-stone-200" />
         <button type="button" className="btn py-1 text-xs font-medium text-accent" onClick={autoSeat}><Sparkles size={13} /> 按职务一键排位</button>
         <button type="button" className="btn btn-ghost py-1 text-xs" onClick={clearAllSeats}>清空座位</button>

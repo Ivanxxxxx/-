@@ -22,9 +22,10 @@ interface DragState {
 
 /** 名牌 —— 渲染在画布层（与桌子平级），使用世界坐标定位 */
 function SeatBadge({
-  seat, table, person, showName, onEdit,
+  seat, table, person, showName, onEdit, onSetMain,
 }: {
   seat: Seat; table: TableItem; person?: Person; showName: boolean; onEdit: (id: string) => void;
+  onSetMain: (tableId: string, seatId: string) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({
     id: `seat:${table.id}:${seat.id}`,
@@ -55,7 +56,8 @@ function SeatBadge({
         type="button"
         onClick={() => person && onEdit(person.id)}
         onDoubleClick={() => person && unassignPerson(person.id)}
-        title={person ? '拖动换位 · 双击移出座位' : '拖入名牌或点击分配'}
+        onContextMenu={(e) => { e.preventDefault(); onSetMain(table.id, seat.id); }}
+        title="右键设为上首位(1号位) · 拖动换位 · 双击移出"
         {...drag.attributes}
         {...drag.listeners}
         className={`group relative flex min-h-[38px] min-w-[64px] max-w-[100px] flex-col items-center justify-center rounded-md border px-1.5 py-1 text-[11px] leading-tight shadow-sm transition-all ${
@@ -66,25 +68,25 @@ function SeatBadge({
               : 'border-dashed border-stone-300 bg-stone-50/90 text-stone-400'
         }`}
       >
-        {seat.role !== 'guest' && (
+        {seat.role === 'host' && (
           <span className="absolute -left-1 -top-1 h-2.5 w-2.5 rounded-full border border-white" style={{ background: roleColor }} />
         )}
-        {seat.etiquette && seat.role !== 'guest' && (
-          <span className="mb-0.5 text-[9px] font-medium leading-none" style={{ color: roleColor }}>{seat.etiquette}</span>
+        {seat.etiquette && (
+          <span className="mb-0.5 text-[9px] font-medium leading-none" style={{ color: seat.role === 'host' ? roleColor : '#8a8578' }}>{seat.etiquette}</span>
         )}
         <span className="max-w-full truncate font-medium">{showName && person ? person.name : displayLabel}</span>
-        {person && <span className="absolute bottom-0 left-1 right-1 h-[2px] rounded-full" style={{ background: roleColor }} />}
+        {seat.role === 'host' && <span className="absolute bottom-0 left-1 right-1 h-[2px] rounded-full" style={{ background: roleColor }} />}
       </button>
       {hover && person && (
         <div className="seat-tooltip pointer-events-none absolute bottom-[calc(100%+8px)] left-1/2 z-50 w-52 -translate-x-1/2 rounded-xl border border-stone-200 bg-white p-3 text-left shadow-xl">
           <div className="flex items-center justify-between">
             <span className="text-sm font-semibold text-stone-900">{person.name}</span>
-            <span className="chip" style={{ color: roleColor, background: `${roleColor}18` }}>{seat.etiquette || '宾客'}</span>
+            <span className="chip" style={{ color: roleColor, background: `${roleColor}18` }}>{seat.etiquette || '未排位'}</span>
           </div>
           <div className="mt-1.5 space-y-1 text-xs text-stone-500">
             <div>职务：{person.title || '—'}</div>
             <div>单位：{person.org || '—'}</div>
-            <div>席位：{table.name} · {seat.etiquette || `第 ${seat.index + 1} 位`}</div>
+            <div>席位：{table.name} · {seat.etiquette || `第 ${seat.index + 1} 位`} · 右键可设为主位</div>
             {person.tags.length > 0 && <div>标签：{person.tags.join('、')}</div>}
             {person.note && <div className="text-accent">备注：{person.note}</div>}
           </div>
@@ -108,7 +110,7 @@ function TableView({
     if (placingDoor) {
       const rect = (e.currentTarget.closest('[data-canvas]') as HTMLElement)?.getBoundingClientRect();
       if (rect) {
-        addDoor((e.clientX - rect.left) / zoom, (e.clientY - rect.top) / zoom);
+        addDoor((e.clientX - rect.left) / zoom, (e.clientY - rect.top) / zoom, useStore.getState().doorKind);
         onDoorPlaced();
       }
       return;
@@ -183,23 +185,58 @@ function TableView({
   );
 }
 
+/** 门的平面图形：单开/双开/三开/四开，黑色实线表示墙体开口、弧线表示门扇 */
+function DoorGlyph({ kind, side }: { kind: Door['kind']; side: Door['side'] }) {
+  const panels = kind === 'single' ? 1 : kind === 'double' ? 2 : kind === 'triple' ? 3 : 4;
+  const width = panels * 22 + 8;
+  // 统一画成水平门，再按 side 旋转
+  const rotate = side === 'left' ? 90 : side === 'right' ? -90 : side === 'top' ? 180 : 0;
+  const panelW = (width - 8) / panels;
+  return (
+    <svg width={width} height={30} viewBox={`0 0 ${width} 30`} style={{ transform: `rotate(${rotate}deg)`, overflow: 'visible' }}>
+      {/* 门洞（墙体开口） */}
+      <line x1={0} y1={15} x2={4} y2={15} stroke="#44403c" strokeWidth={3} />
+      <line x1={width - 4} y1={15} x2={width} y2={15} stroke="#44403c" strokeWidth={3} />
+      {Array.from({ length: panels }).map((_, i) => {
+        const x0 = 4 + i * panelW;
+        const x1 = x0 + panelW;
+        // 门扇从合页向内开启的弧线
+        return (
+          <g key={i}>
+            <line x1={x0} y1={15} x2={x0} y2={2} stroke="#78716c" strokeWidth={2} />
+            <path d={`M ${x0} 2 A ${panelW} ${panelW} 0 0 1 ${x1} 15`} fill="none" stroke="#a8a29e" strokeWidth={1} strokeDasharray="2 2" />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 function DoorView({ door }: { door: Door }) {
   const { updateDoor, deleteDoor } = useStore();
   return (
     <div className="group absolute -translate-x-1/2 -translate-y-1/2" style={{ left: door.x, top: door.y }}
       onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
-      <div className="flex items-center gap-1 rounded-full border border-stone-800 bg-stone-800 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm">
-        <Grip size={11} /> {door.label}
-        <button type="button" className="ml-0.5 hidden text-white/60 hover:text-white group-hover:block"
-          onClick={(e) => { e.stopPropagation(); deleteDoor(door.id); }}><X size={11} /></button>
+      <div className="flex flex-col items-center">
+        <div className="flex items-center gap-1 rounded-full border border-stone-800 bg-stone-800 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm">
+          <Grip size={11} /> {door.label}
+          <button type="button" className="ml-0.5 hidden text-white/60 hover:text-white group-hover:block"
+            onClick={(e) => { e.stopPropagation(); deleteDoor(door.id); }}><X size={11} /></button>
+        </div>
+        <div className="my-1"><DoorGlyph kind={door.kind} side={door.side} /></div>
       </div>
-      <div className="mx-auto h-5 w-0.5 bg-stone-800/40" />
-      <select value={door.side} onChange={(e) => updateDoor(door.id, { side: e.target.value as Door['side'] })}
-        className="absolute left-1/2 top-full z-10 -translate-x-1/2 rounded border border-stone-200 bg-white px-1 text-[10px] opacity-0 shadow group-hover:opacity-100"
-        onClick={(e) => e.stopPropagation()}>
-        <option value="top">上方</option><option value="bottom">下方</option>
-        <option value="left">左侧</option><option value="right">右侧</option>
-      </select>
+      <div className="absolute left-1/2 top-full z-10 flex -translate-x-1/2 gap-1 rounded border border-stone-200 bg-white p-1 opacity-0 shadow group-hover:opacity-100">
+        <select value={door.kind} onChange={(e) => updateDoor(door.id, { kind: e.target.value as Door['kind'] })}
+          onClick={(e) => e.stopPropagation()} className="rounded border border-stone-200 px-1 text-[10px]">
+          <option value="single">单开门</option><option value="double">双开门</option>
+          <option value="triple">三开门</option><option value="four">四开门</option>
+        </select>
+        <select value={door.side} onChange={(e) => updateDoor(door.id, { side: e.target.value as Door['side'] })}
+          onClick={(e) => e.stopPropagation()} className="rounded border border-stone-200 px-1 text-[10px]">
+          <option value="top">上方</option><option value="bottom">下方</option>
+          <option value="left">左侧</option><option value="right">右侧</option>
+        </select>
+      </div>
     </div>
   );
 }
@@ -218,7 +255,7 @@ export default function Canvas({ captureRef, placingDoor, onDoorPlaced, onEditPe
     if ((e.target as HTMLElement).closest('[data-table]')) return;
     if (placingDoor) {
       const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      useStore.getState().addDoor((e.clientX - rect.left - pan.x) / zoom, (e.clientY - rect.top - pan.y) / zoom);
+      useStore.getState().addDoor((e.clientX - rect.left - pan.x) / zoom, (e.clientY - rect.top - pan.y) / zoom, useStore.getState().doorKind);
       onDoorPlaced();
       return;
     }
@@ -283,7 +320,8 @@ export default function Canvas({ captureRef, placingDoor, onDoorPlaced, onEditPe
           {plan.tables.flatMap((table) => table.seats.map((seat) => (
             <SeatBadge key={seat.id} seat={seat} table={table}
               person={seat.personId ? peopleMap.get(seat.personId) : undefined}
-              showName={showNames} onEdit={onEditPerson} />
+              showName={showNames} onEdit={onEditPerson}
+              onSetMain={(tid, sid) => useStore.getState().setMainSeat(tid, sid)} />
           )))}
           {!plan.tables.length && (
             <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center text-stone-400">

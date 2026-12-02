@@ -130,7 +130,7 @@ export default function RosterImportModal({ onClose }: { onClose: () => void }) 
         )}
 
         <div className="rounded-lg bg-stone-50 p-3 text-[11px] leading-relaxed text-stone-500">
-          导入后自动：① 按名单桌数与人数建桌　② 按括号内行政级别（副部/正厅/副厅…）识别职务权重　③ 按接待礼仪分配主位 / 主宾 / 主陪并排位。原有桌子与人员会被替换。
+          导入后自动：① 按名单桌数与人数建桌　② 名单顺序即排位顺序——第 1 人坐上首位(主位)，右手 2 号位、左手 3 号位，左右交替依次编号。原有桌子与人员会被替换。之后可右键任意名牌改设主位。
         </div>
 
         <div className="flex justify-end gap-2">

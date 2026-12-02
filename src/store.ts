@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Door, FloorPlan, Person, Plan, ProjectData, SceneType, Seat, TableItem, TableShape } from './types';
-import { ROLE_LABEL, SCENE_LABEL, uid } from './types';
-import { assignRoles, createTable, generateTables, makeSeats, sceneToShape, shapeSize } from './lib/geometry';
+import { DOOR_KIND_LABEL, ROLE_LABEL, SCENE_LABEL, uid } from './types';
+import { assignRoles, createTable, generateTables, makeSeats, orderedSeats, sceneToShape, shapeSize } from './lib/geometry';
 
 const STORAGE_KEY = 'banquet-seating-project-v1';
 const MAX_HISTORY = 60;
@@ -60,6 +60,7 @@ interface State {
   zoom: number;
   showGrid: boolean;
   showNames: boolean;
+  doorKind: import('./types').DoorKind;
   toast: string | null;
 }
 
@@ -78,6 +79,7 @@ interface Actions {
   setZoom: (zoom: number) => void;
   toggleGrid: () => void;
   toggleNames: () => void;
+  setDoorKind: (kind: import('./types').DoorKind) => void;
   replaceProject: (data: ProjectData) => void;
   loadSample: () => void;
   addPlan: (scene: SceneType, name?: string) => void;
@@ -96,10 +98,11 @@ interface Actions {
   clearAllTables: () => void;
   setFloorPlan: (plan: FloorPlan) => void;
   removeFloorPlan: () => void;
-  addDoor: (x: number, y: number) => void;
+  addDoor: (x: number, y: number, kind?: import('./types').DoorKind) => void;
   updateDoor: (id: string, patch: Partial<Door>) => void;
   deleteDoor: (id: string) => void;
   applyDoorRoles: () => void;
+  setMainSeat: (tableId: string, seatId: string) => void;
   changeScene: (scene: SceneType) => void;
   importRosterPlan: (roster: import('./lib/rosterImport').ParsedRoster, people: Omit<Person, 'id'>[]) => void;
   addPerson: (person: Omit<Person, 'id'>) => void;
@@ -132,6 +135,7 @@ export const useStore = create<State & Actions>((set, get) => ({
   zoom: 1,
   showGrid: true,
   showNames: true,
+  doorKind: 'double',
   toast: null,
 
   commit: (fn) => {
@@ -187,6 +191,7 @@ export const useStore = create<State & Actions>((set, get) => ({
   setZoom: (zoom) => set({ zoom: Math.max(0.4, Math.min(2, zoom)) }),
   toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
   toggleNames: () => set((s) => ({ showNames: !s.showNames })),
+  setDoorKind: (kind) => set({ doorKind: kind }),
   replaceProject: (data) => get().commit((d) => Object.assign(d, data)),
   loadSample: () => {
     const demoPeople: Omit<Person, 'id'>[] = [
@@ -208,8 +213,8 @@ export const useStore = create<State & Actions>((set, get) => ({
       d.people = demoPeople.map((p) => ({ ...p, id: uid() }));
       const plan = currentPlan(d);
       plan.tables = generateTables('round', 3, 320, 260, 8);
-      plan.doors = [{ id: uid(), x: 800, y: 950, side: 'bottom', label: '入口' }];
-      plan.tables = plan.tables.map((t) => assignRoles(t, plan.doors));
+      plan.doors = [{ id: uid(), x: 800, y: 950, side: 'bottom', kind: 'double', label: '入口' }];
+      plan.tables = plan.tables.map((t) => assignRoles(t));
     });
     get().notify('已载入示例数据');
   },
@@ -318,12 +323,12 @@ export const useStore = create<State & Actions>((set, get) => ({
     get().notify('已移除平面图');
   },
 
-  addDoor: (x, y) => {
+  addDoor: (x, y, kind = 'double') => {
     get().commit((d) => {
       const p = currentPlan(d);
-      p.doors.push({ id: uid(), x, y, side: y > d.canvas.h / 2 ? 'bottom' : 'top', label: `门口 ${p.doors.length + 1}` });
+      p.doors.push({ id: uid(), x, y, side: y > d.canvas.h / 2 ? 'bottom' : 'top', kind, label: `${DOOR_KIND_LABEL[kind]} ${p.doors.length + 1}` });
     });
-    get().notify('已放置门口，可一键生成主位');
+    get().notify('已放置门口');
   },
   updateDoor: (id, patch) => get().commit((d) => {
     const door = currentPlan(d).doors.find((x) => x.id === id);
@@ -334,11 +339,19 @@ export const useStore = create<State & Actions>((set, get) => ({
     p.doors = p.doors.filter((x) => x.id !== id);
   }),
   applyDoorRoles: () => {
+    // 兼容旧调用：按现有主位重新生成位次
     get().commit((d) => {
       const p = currentPlan(d);
-      p.tables = p.tables.map((t) => assignRoles(t, p.doors));
+      p.tables = p.tables.map((t) => assignRoles(t));
     });
-    get().notify('已按门口方向生成主位、主陪等席位');
+    get().notify('已按主位重新生成 1、2、3… 号位');
+  },
+  setMainSeat: (tableId, seatId) => {
+    get().commit((d) => {
+      const t = currentPlan(d).tables.find((x) => x.id === tableId);
+      if (t) t.seats = assignRoles(t, seatId).seats;
+    });
+    get().notify('已设置主位并重新生成位次');
   },
 
   changeScene: (scene) => {
@@ -359,7 +372,7 @@ export const useStore = create<State & Actions>((set, get) => ({
           seats: makeSeats(shape, size.w, size.h, count),
         };
         updated.seats.forEach((s, i) => { if (oldPersonIds[i]) s.personId = oldPersonIds[i]; });
-        return assignRoles(updated, p.doors);
+        return assignRoles(updated);
       });
     });
     get().notify(`已切换为${SCENE_LABEL[scene]}，桌子同步更新`);
@@ -369,8 +382,7 @@ export const useStore = create<State & Actions>((set, get) => ({
     get().commit((d) => {
       const p = currentPlan(d);
       d.people = people.map((person) => ({ ...person, id: uid() }));
-      // 门口先建立：assignRoles 依赖门口方向决定主位
-      if (!p.doors.length) p.doors = [{ id: uid(), x: d.canvas.w / 2, y: d.canvas.h - 40, side: 'bottom', label: '入口' }];
+      if (!p.doors.length) p.doors = [{ id: uid(), x: d.canvas.w / 2, y: d.canvas.h - 40, side: 'bottom', kind: 'double', label: '入口' }];
       const shape: TableShape = sceneToShape(p.scene);
       const size = shapeSize(shape);
       const cellW = shape === 'round' ? 320 : 360;
@@ -389,30 +401,21 @@ export const useStore = create<State & Actions>((set, get) => ({
           seats: makeSeats(shape, size.w, size.h, count),
           locked: false, zone: '',
         };
-        // 先按门口确定礼仪席位，再把高职务者安排到主位/主宾等位次
-        return assignRoles(table, p.doors);
+        // 首个座位默认主位，生成 1、2、3… 位次
+        return assignRoles(table);
       });
 
-      // 按名单顺序建人→id 映射
-      const personIdByNameTitle = new Map<string, string>();
-      d.people.forEach((person) => {
-        personIdByNameTitle.set(`${person.name}|${person.title}`, person.id);
-      });
+      // toPeople 的顺序与 roster 展开顺序一致，按顺序指针取 id（避免重名映射冲突）
+      let personCursor = 0;
+      const nextPersonId = () => d.people[personCursor++]?.id;
 
-      // 每桌内按 rank 降序排序，主位/主宾/主陪等礼仪位优先安排高职务者
+      // 名单顺序即排位顺序：第 1 人坐主位(1号位)，第 2 人坐 2号位，依次类推
       newTables.forEach((t, ti) => {
         const rt = roster.tables[ti];
-        const sorted = [...rt.people].sort((a, b) => b.rank - a.rank);
-        const priority = ['host', 'chief', 'deputy', 'companion'] as Seat['role'][];
-        const seatOrder: Seat[] = [];
-        priority.forEach((role) => {
-          const seat = t.seats.find((s) => s.role === role);
-          if (seat) seatOrder.push(seat);
-        });
-        t.seats.forEach((s) => { if (!seatOrder.includes(s)) seatOrder.push(s); });
-        sorted.forEach((pp, i) => {
+        const seatOrder = orderedSeats(t);
+        rt.people.forEach((_, i) => {
           if (i >= seatOrder.length) return;
-          const id = personIdByNameTitle.get(`${pp.name}|${pp.title}`);
+          const id = nextPersonId();
           if (id) seatOrder[i].personId = id;
         });
       });
@@ -457,16 +460,9 @@ export const useStore = create<State & Actions>((set, get) => ({
       const p = currentPlan(d);
       const sorted = [...d.people].sort((a, b) => b.rank - a.rank);
       p.tables.forEach((t) => t.seats.forEach((s) => { s.personId = null; }));
-      const prioritySeats: Seat[] = [];
-      p.tables.forEach((t) => {
-        (['host', 'companion', 'chief', 'deputy'] as Seat['role'][]).forEach((role) => {
-          const seat = t.seats.find((s) => s.role === role);
-          if (seat) prioritySeats.push(seat);
-        });
-      });
-      const rest: Seat[] = [];
-      p.tables.forEach((t) => t.seats.forEach((s) => { if (!prioritySeats.includes(s)) rest.push(s); }));
-      const all = [...prioritySeats, ...rest];
+      // 按桌顺序、每桌按位次（1、2、3…）依次填入高职务者
+      const all: Seat[] = [];
+      p.tables.forEach((t) => all.push(...orderedSeats(t)));
       sorted.forEach((person, i) => { if (i < all.length) all[i].personId = person.id; });
     });
     get().notify(`已按职务完成排位，共安排 ${Math.min(project.people.length, totalSeats)} 人`);

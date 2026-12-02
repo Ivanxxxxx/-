@@ -1,7 +1,6 @@
 import html2canvas from 'html2canvas';
 import * as XLSX from 'xlsx';
 import type { Person, Plan, ProjectData } from '../types';
-import { ROLE_LABEL } from '../types';
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -34,14 +33,17 @@ export function exportProject(project: ProjectData) {
 
 export function exportPlanSheet(plan: Plan, people: Person[]) {
   const personMap = new Map(people.map((p) => [p.id, p]));
-  const rows: (string | number)[][] = [['桌号', '座位序号', '席位角色', '姓名', '职务', '单位', '备注']];
+  const rows: (string | number)[][] = [['桌号', '位次', '姓名', '职务', '单位', '备注']];
   plan.tables.forEach((t) => {
-    t.seats.forEach((s) => {
+    const ordered = [...t.seats].sort((a, b) => {
+      const num = (x: typeof a) => (x.role === 'host' ? 1 : Number(x.etiquette.match(/(\d+)/)?.[1] ?? 999));
+      return num(a) - num(b) || a.index - b.index;
+    });
+    ordered.forEach((s) => {
       const p = s.personId ? personMap.get(s.personId) : undefined;
       rows.push([
         t.name,
-        s.index + 1,
-        ROLE_LABEL[s.role],
+        s.etiquette || `第 ${s.index + 1} 位`,
         p?.name ?? '',
         p?.title ?? '',
         p?.org ?? '',
