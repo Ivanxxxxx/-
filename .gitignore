@@ -8,3 +8,5 @@ screenshot*.png
 verify*.png
 test-floorplan*
 *.local
+
+.workbuddy/
