@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import {
-  Camera, ChevronDown, Copy, DoorOpen, FileJson, Grid2X2, ImagePlus, LayoutGrid,
-  Palette, Plus, Redo2, Sparkles, Trash2, Undo2, Upload, ClipboardList, Hash,
+  Camera, ChevronDown, Copy, DoorOpen, FileJson, Grid2X2, ImagePlus, LayoutGrid, LayoutTemplate,
+  Palette, Plus, Redo2, Sparkles, Trash2, Undo2, Upload, ClipboardList, Hash, Boxes,
 } from 'lucide-react';
-import type { DoorKind, SceneType } from '../types';
-import { CANVAS_COLORS, DOOR_KIND_LABEL, SCENE_LABEL, THEME } from '../types';
+import type { DoorKind, SceneType, TableShape } from '../types';
+import { CANVAS_COLORS, DOOR_KIND_LABEL, SCENE_DESC, SCENE_LABEL, SHAPE_LABEL, THEME } from '../types';
 import { useStore } from '../store';
 import { captureCanvas, exportProject } from '../lib/export';
 
@@ -16,13 +16,18 @@ interface Props {
   onNewPlan: () => void;
   onFloorPlan: () => void;
   onRosterImport: () => void;
+  assetsOpen: boolean;
+  onToggleAssets: () => void;
 }
 
-export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBatch, onNewPlan, onFloorPlan, onRosterImport }: Props) {
+export default function Toolbar({
+  captureRef, placingDoor, setPlacingDoor, onBatch, onNewPlan, onFloorPlan, onRosterImport,
+  assetsOpen, onToggleAssets,
+}: Props) {
   const {
     project, past, future, undo, redo, addTable, setProjectName, loadSample,
     switchPlan, duplicatePlan, deletePlan, renamePlan, autoSeat, applyDoorRoles, clearAllSeats, clearAllTables, changeScene, notify,
-    doorKind, setDoorKind, setCanvasColor,
+    doorKind, setDoorKind, setCanvasColor, applySceneTemplate, addShape, setAddShape,
   } = useStore();
   const [planMenu, setPlanMenu] = useState(false);
   const [colorMenu, setColorMenu] = useState(false);
@@ -57,9 +62,15 @@ export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBat
 
   const scenes: SceneType[] = ['round', 'long', 'meeting', 'auditorium'];
 
+  const handleTemplate = () => {
+    const hasContent = plan.tables.length > 0 || (plan.zones?.length ?? 0) > 0 || (plan.decors?.length ?? 0) > 0;
+    if (hasContent && !window.confirm(`将用「${SCENE_LABEL[plan.scene]}」模板替换当前桌椅、分区与素材，确定继续吗？（可撤销）`)) return;
+    applySceneTemplate();
+  };
+
   return (
     <header className="z-30 shrink-0 border-b border-stone-200 bg-white">
-      <div className="flex h-14 items-center gap-3 px-4">
+      <div className="flex h-14 items-center gap-3 overflow-x-auto px-4">
         <div className="flex items-center gap-2">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-white">
             <LayoutGrid size={17} />
@@ -108,10 +119,21 @@ export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBat
           )}
         </div>
 
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <button type="button" className="btn btn-ghost p-2" title="撤销" disabled={!past.length} onClick={undo}><Undo2 size={15} /></button>
           <button type="button" className="btn btn-ghost p-2" title="重做" disabled={!future.length} onClick={redo}><Redo2 size={15} /></button>
           <div className="mx-1 h-6 w-px bg-stone-200" />
+          <button
+            type="button"
+            className={`btn py-1.5 text-xs ${assetsOpen ? 'border-accent bg-[#fdf0ea] text-accent' : ''}`}
+            onClick={onToggleAssets}
+            title="打开素材库：桌椅 / 舞台 / 区域 / 装饰"
+          >
+            <Boxes size={13} /> 素材库
+          </button>
+          <button type="button" className="btn py-1.5 text-xs" onClick={handleTemplate} title="按当前场景一键生成舞台、分区、桌椅布局">
+            <LayoutTemplate size={13} /> 场景模板
+          </button>
           <button type="button" className="btn py-1.5 text-xs" onClick={loadSample}><Sparkles size={13} /> 示例</button>
           <button type="button" className="btn py-1.5 text-xs" onClick={() => fileRef.current?.click()}><Upload size={13} /> 导入</button>
           <button type="button" className="btn py-1.5 text-xs" onClick={() => exportProject(project)}><FileJson size={13} /> 保存</button>
@@ -119,7 +141,7 @@ export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBat
         </div>
       </div>
 
-      <div className="flex h-10 items-center gap-1 border-t border-stone-100 px-4">
+      <div className="flex min-h-10 flex-wrap items-center gap-1 border-t border-stone-100 px-4 py-1 [&>*]:shrink-0">
         <span className="mr-1 text-[11px] text-stone-400">场景</span>
         <div className="flex gap-0.5 rounded-lg bg-stone-100 p-0.5">
           {scenes.map((s) => (
@@ -127,7 +149,7 @@ export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBat
               key={s}
               type="button"
               onClick={() => changeScene(s)}
-              title={`切换到${SCENE_LABEL[s]}，桌子同步变更`}
+              title={`${SCENE_LABEL[s]}：${SCENE_DESC[s]}`}
               className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
                 plan.scene === s ? 'bg-white text-stone-800 shadow-sm' : 'text-stone-500 hover:text-stone-700'
               }`}
@@ -136,8 +158,31 @@ export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBat
             </button>
           ))}
         </div>
+        {plan.scene === 'auditorium' && (
+          <button
+            type="button"
+            className="btn btn-ghost py-1 text-xs text-accent"
+            onClick={() => useStore.getState().addTableOfShape('stage', 9)}
+            title="在画布中央加一座带 9 个主席台座位的舞台"
+          >
+            <Plus size={13} /> 加舞台
+          </button>
+        )}
         <div className="mx-2 h-5 w-px bg-stone-200" />
-        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={addTable}><Plus size={13} /> 加一桌</button>
+        <div className="flex items-center gap-0.5 rounded-lg border border-stone-200 px-1 py-0.5" title="选择桌型后添加到画布">
+          <select
+            value={addShape}
+            onChange={(e) => { setAddShape(e.target.value as TableShape); notify(`新增桌型：${SHAPE_LABEL[e.target.value as TableShape]}`); }}
+            className="bg-transparent text-[11px] text-stone-600 outline-none"
+          >
+            {(['round', 'rect', 'theater', 'stage'] as TableShape[]).map((s) => (
+              <option key={s} value={s}>{SHAPE_LABEL[s]}</option>
+            ))}
+          </select>
+          <button type="button" className="rounded px-1.5 py-0.5 text-[11px] text-stone-600 hover:bg-stone-100" onClick={addTable}>
+            <Plus size={11} className="mr-0.5 inline" />加一桌
+          </button>
+        </div>
         <button type="button" className="btn btn-ghost py-1 text-xs" onClick={onBatch}><Grid2X2 size={13} /> 批量生成</button>
         <button type="button" className="btn py-1 text-xs font-medium text-accent" onClick={onRosterImport}><ClipboardList size={13} /> 按名单建桌排位</button>
         <button type="button" className="btn btn-ghost py-1 text-xs" onClick={onFloorPlan}><ImagePlus size={13} /> 上传平面图</button>

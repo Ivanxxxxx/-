@@ -7,6 +7,7 @@ import { Info, X } from 'lucide-react';
 import Toolbar from './components/Toolbar';
 import PersonPanel from './components/PersonPanel';
 import Canvas from './components/Canvas';
+import AssetLibrary from './components/AssetLibrary';
 import { BatchModal, NewPlanModal, PersonModal } from './components/Modals';
 import FloorPlanModal from './components/FloorPlanModal';
 import RosterImportModal from './components/RosterImportModal';
@@ -16,6 +17,7 @@ export default function App() {
   const captureRef = useRef<HTMLDivElement>(null);
   const [placingDoor, setPlacingDoor] = useState(false);
   const [modal, setModal] = useState<'batch' | 'person' | 'newplan' | 'floorplan' | 'roster' | null>(null);
+  const [assetsOpen, setAssetsOpen] = useState(false);
   const [editingPerson, setEditingPerson] = useState<string | null>(null);
   const [draggingPerson, setDraggingPerson] = useState<string | null>(null);
   const { toast, clearToast, project, assignPerson, notify } = useStore();
@@ -83,6 +85,8 @@ export default function App() {
         onNewPlan={() => setModal('newplan')}
         onFloorPlan={() => setModal('floorplan')}
         onRosterImport={() => setModal('roster')}
+        assetsOpen={assetsOpen}
+        onToggleAssets={() => setAssetsOpen((v) => !v)}
       />
       <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
         <div className="flex min-h-0 flex-1">
@@ -93,6 +97,7 @@ export default function App() {
             onDoorPlaced={() => setPlacingDoor(false)}
             onEditPerson={openEdit}
           />
+          {assetsOpen && <AssetLibrary onClose={() => setAssetsOpen(false)} />}
         </div>
         <DragOverlay dropAnimation={null}>
           {dragged && (

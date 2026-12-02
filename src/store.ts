@@ -1,10 +1,21 @@
 import { create } from 'zustand';
-import type { Door, FloorPlan, Person, Plan, ProjectData, SceneType, Seat, TableItem, TableShape } from './types';
-import { DOOR_KIND_LABEL, ROLE_LABEL, SCENE_LABEL, uid } from './types';
-import { assignRoles, autoTableSize, createTable, generateTables, makeSeats, orderedSeats, sceneToShape, SEAT_OFFSET } from './lib/geometry';
+import type { Decor, Door, FloorPlan, Person, Plan, ProjectData, SceneType, Seat, TableItem, TableShape, Zone } from './types';
+import { DOOR_KIND_LABEL, ROLE_LABEL, SCENE_LABEL, ZONE_COLORS, uid } from './types';
+import {
+  assignRoles, autoTableSize, buildSceneTemplate, createTable, generateTables, makeSeats, resolveOverlaps,
+  orderedSeats, sceneToShape, SEAT_OFFSET,
+} from './lib/geometry';
 
 const STORAGE_KEY = 'banquet-seating-project-v1';
 const MAX_HISTORY = 60;
+
+/** 素材默认尺寸 */
+const DECOR_SIZE: Record<string, { w: number; h: number }> = {
+  podium: { w: 84, h: 66 }, screen: { w: 420, h: 54 }, backdrop: { w: 620, h: 90 },
+  column: { w: 44, h: 44 }, plant: { w: 52, h: 52 }, buffet: { w: 110, h: 220 },
+  dance: { w: 300, h: 200 }, sign: { w: 60, h: 80 }, sofa: { w: 150, h: 70 },
+  cake: { w: 60, h: 86 }, custom: { w: 120, h: 120 },
+};
 
 function makePlan(scene: SceneType, name: string): Plan {
   return {
@@ -12,10 +23,23 @@ function makePlan(scene: SceneType, name: string): Plan {
     name,
     scene,
     tables: [],
+    zones: [],
+    decors: [],
     doors: [],
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
+}
+
+/** 兼容旧版本存档：补齐 zones / decors 字段 */
+function normalizeProject(data: ProjectData): ProjectData {
+  data.plans?.forEach((p) => {
+    if (!Array.isArray(p.zones)) p.zones = [];
+    if (!Array.isArray(p.decors)) p.decors = [];
+    if (!Array.isArray(p.tables)) p.tables = [];
+    p.tables.forEach((t) => { if (!Array.isArray(t.seats)) t.seats = []; });
+  });
+  return data;
 }
 
 function initialProject(): ProjectData {
@@ -34,7 +58,7 @@ function load(): ProjectData {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as ProjectData;
-      if (parsed.plans?.length && parsed.people) return parsed;
+      if (parsed.plans?.length && parsed.people) return normalizeProject(parsed);
     }
   } catch {
     // 数据损坏时回退到初始状态
@@ -61,6 +85,8 @@ interface State {
   showGrid: boolean;
   showNames: boolean;
   doorKind: import('./types').DoorKind;
+  /** 新增桌子时使用的桌型（圆桌/长桌/剧院式/舞台） */
+  addShape: TableShape;
   toast: string | null;
 }
 
@@ -80,6 +106,7 @@ interface Actions {
   toggleGrid: () => void;
   toggleNames: () => void;
   setDoorKind: (kind: import('./types').DoorKind) => void;
+  setAddShape: (shape: TableShape) => void;
   replaceProject: (data: ProjectData) => void;
   loadSample: () => void;
   addPlan: (scene: SceneType, name?: string) => void;
@@ -88,6 +115,7 @@ interface Actions {
   deletePlan: (id: string) => void;
   duplicatePlan: (id: string) => void;
   addTable: () => void;
+  addTableOfShape: (shape: TableShape, seats: number, w?: number, h?: number) => void;
   addTables: (count: number, seatsPerTable: number) => void;
   updateTable: (id: string, patch: Partial<TableItem>) => void;
   deleteTable: (id: string) => void;
@@ -96,6 +124,20 @@ interface Actions {
   setTableSeats: (id: string, count: number) => void;
   clearTable: (id: string) => void;
   clearAllTables: () => void;
+
+  addZone: (opts?: { label?: string; color?: string; w?: number; h?: number }) => void;
+  updateZone: (id: string, patch: Partial<Zone>) => void;
+  moveZone: (id: string, x: number, y: number) => void;
+  resizeZone: (id: string, w: number, h: number) => void;
+  deleteZone: (id: string) => void;
+
+  addDecor: (opts: { kind: Decor['kind']; w?: number; h?: number; label?: string; color?: string; dataUrl?: string }) => void;
+  updateDecor: (id: string, patch: Partial<Decor>) => void;
+  moveDecor: (id: string, x: number, y: number) => void;
+  resizeDecor: (id: string, w: number, h: number) => void;
+  deleteDecor: (id: string) => void;
+
+  applySceneTemplate: () => void;
   setFloorPlan: (plan: FloorPlan) => void;
   removeFloorPlan: () => void;
   addDoor: (x: number, y: number, kind?: import('./types').DoorKind) => void;
@@ -129,6 +171,29 @@ const currentPlan = (d: ProjectData): Plan => {
   return plan;
 };
 
+/** 在画布中找一个不与现有桌椅/素材重叠的空位（按网格扫描） */
+function freeCenter(plan: Plan, canvas: { w: number; h: number }, w: number, h: number) {
+  const gap = 40;
+  const occupied = [
+    ...plan.tables.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h })),
+    ...(plan.decors ?? []).map((d) => ({ x: d.x, y: d.y, w: d.w, h: d.h })),
+  ];
+  const stepX = Math.max(150, w + 80);
+  const stepY = Math.max(150, h + 80);
+  const cols = Math.max(1, Math.floor((canvas.w - 120) / stepX));
+  const rows = Math.max(1, Math.ceil((canvas.h - 120) / stepY)) + 2;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = 60 + w / 2 + c * stepX;
+      const y = 60 + h / 2 + r * stepY;
+      const hit = occupied.some((o) =>
+        Math.abs(o.x - x) < (o.w + w) / 2 + gap && Math.abs(o.y - y) < (o.h + h) / 2 + gap);
+      if (!hit) return { x: Math.round(x), y: Math.round(y) };
+    }
+  }
+  return { x: Math.round(canvas.w / 2), y: Math.round(canvas.h / 2) };
+}
+
 export const useStore = create<State & Actions>((set, get) => ({
   project: load(),
   past: [],
@@ -140,6 +205,7 @@ export const useStore = create<State & Actions>((set, get) => ({
   showGrid: true,
   showNames: true,
   doorKind: 'double',
+  addShape: 'round',
   toast: null,
 
   commit: (fn) => {
@@ -196,7 +262,8 @@ export const useStore = create<State & Actions>((set, get) => ({
   toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
   toggleNames: () => set((s) => ({ showNames: !s.showNames })),
   setDoorKind: (kind) => set({ doorKind: kind }),
-  replaceProject: (data) => get().commit((d) => Object.assign(d, data)),
+  setAddShape: (shape) => set({ addShape: shape }),
+  replaceProject: (data) => get().commit((d) => Object.assign(d, normalizeProject(data))),
   loadSample: () => {
     const demoPeople: Omit<Person, 'id'>[] = [
       { name: '张明远', title: '董事长', org: '华辰集团', rank: 100, tags: ['主宾'], note: '忌辛辣', gender: '男' },
@@ -216,9 +283,14 @@ export const useStore = create<State & Actions>((set, get) => ({
       d.name = '星辰科技 · 年度答谢晚宴';
       d.people = demoPeople.map((p) => ({ ...p, id: uid() }));
       const plan = currentPlan(d);
-      plan.tables = generateTables('round', 3, 320, 260, 8);
-      plan.doors = [{ id: uid(), x: 800, y: 950, side: 'bottom', kind: 'double', label: '入口' }];
-      plan.tables = plan.tables.map((t) => assignRoles(t));
+      plan.tables = generateTables('round', 3, 320, 260, 8).map((t) => assignRoles(t));
+      plan.zones = [{ id: uid(), x: 150, y: 80, w: 340, h: 340, label: '主桌区', color: ZONE_COLORS[0].value, rotation: 0 }];
+      plan.doors = [{ id: uid(), x: 700, y: 700, side: 'bottom', kind: 'double', label: '入口' }];
+      // 示例直接按职务排好位，打开就能看到效果
+      const seats = plan.tables.flatMap((t) => orderedSeats(t));
+      [...d.people]
+        .sort((a, b) => b.rank - a.rank)
+        .forEach((p, i) => { if (i < seats.length) seats[i].personId = p.id; });
     });
     get().notify('已载入示例数据');
   },
@@ -252,35 +324,32 @@ export const useStore = create<State & Actions>((set, get) => ({
       seats: t.seats.map((s) => ({ ...s, id: uid() })),
     }));
     copy.doors = copy.doors.map((x) => ({ ...x, id: uid() }));
+    copy.zones = (copy.zones ?? []).map((z) => ({ ...z, id: uid() }));
+    copy.decors = (copy.decors ?? []).map((x) => ({ ...x, id: uid() }));
     d.plans.push(copy);
     d.activePlanId = copy.id;
   }),
 
   addTable: () => {
-    const count = currentPlan(get().project).tables.length;
-    get().commit((d) => {
-      const p = currentPlan(d);
-      const col = count % 4;
-      const row = Math.floor(count / 4);
-      p.tables.push(createTable(
-        sceneToShape(p.scene),
-        260 + col * 320,
-        220 + row * 260,
-        `第 ${count + 1} 桌`,
-        p.scene === 'auditorium' ? 24 : 8,
-      ));
-    });
+    const shape = get().addShape;
+    const seats = shape === 'stage' ? 9 : shape === 'theater' ? 24 : shape === 'rect' ? 12 : 10;
+    get().addTableOfShape(shape, seats);
   },
   addTables: (count, seatsPerTable) => {
     get().commit((d) => {
       const p = currentPlan(d);
       const existing = p.tables.length;
-      const shape = sceneToShape(p.scene);
+      const shape = get().addShape;
       const size = autoTableSize(shape, seatsPerTable);
       const cellW = size.w + SEAT_OFFSET * 2 + 90;
       const cellH = size.h + SEAT_OFFSET * 2 + 90;
-      const added = generateTables(shape, count, 300 + (existing % 4) * cellW, 260 + Math.floor(existing / 4) * cellH, seatsPerTable);
-      added.forEach((t, i) => { t.name = `第 ${existing + i + 1} 桌`; });
+      // 舞台/剧院式桌体宽，单行少放几张，避免画布过宽看不清
+      const perRow = shape === 'stage' ? 2 : shape === 'theater' ? 3 : 4;
+      const added = generateTables(shape, count, 300 + (existing % perRow) * cellW, 260 + Math.floor(existing / perRow) * cellH, seatsPerTable, perRow);
+      added.forEach((t, i) => {
+        t.name = shape === 'stage' ? `舞台 ${existing + i + 1}`
+          : shape === 'theater' ? `观众区 ${existing + i + 1}` : `第 ${existing + i + 1} 桌`;
+      });
       p.tables.push(...added);
       // 批量新增后按需扩展画布，保证名牌可见
       const maxRight = Math.max(...p.tables.map((t) => t.x + t.w / 2 + SEAT_OFFSET + 60));
@@ -309,8 +378,12 @@ export const useStore = create<State & Actions>((set, get) => ({
   resizeTable: (id, w, h) => get().commit((d) => {
     const t = currentPlan(d).tables.find((x) => x.id === id);
     if (!t) return;
-    t.w = Math.max(80, w);
-    t.h = Math.max(60, h);
+    // 不允许缩到名牌挤在一起：以「按人数自适应尺寸」的 60% 为下限
+    const minSize = autoTableSize(t.shape, t.seats.length || 1);
+    const minW = Math.max(80, Math.round(minSize.w * 0.6));
+    const minH = Math.max(60, Math.round(minSize.h * 0.6));
+    t.w = Math.max(minW, w);
+    t.h = Math.max(minH, h);
     // 记录原主位相对序号，缩放后尽量保持同一方位为主位
     const hostIdx = t.seats.findIndex((s) => s.role === 'host');
     const prev = t.seats.map((s) => s.personId);
@@ -340,6 +413,127 @@ export const useStore = create<State & Actions>((set, get) => ({
     get().commit((d) => { currentPlan(d).tables = []; });
     set({ selectedTableId: null });
     get().notify(`已清除 ${count} 张桌子`);
+  },
+
+  addTableOfShape: (shape, seats, w, h) => {
+    const plan = currentPlan(get().project);
+    const size = w && h ? { w, h } : autoTableSize(shape, seats);
+    const sameKind = plan.tables.filter((t) => t.shape === shape).length;
+    const name = shape === 'stage'
+      ? `舞台 ${sameKind + 1}`
+      : shape === 'theater' ? `观众区 ${sameKind + 1}` : `第 ${plan.tables.length + 1} 桌`;
+    get().commit((d) => {
+      const p = currentPlan(d);
+      const spot = freeCenter(p, d.canvas, size.w, size.h);
+      p.tables.push(assignRoles(createTable(shape, spot.x, spot.y, name, seats, size.w, size.h)));
+      const right = spot.x + size.w / 2 + SEAT_OFFSET + 90;
+      const bottom = spot.y + size.h / 2 + SEAT_OFFSET + 90;
+      if (right > d.canvas.w) d.canvas.w = Math.round(right + 80);
+      if (bottom > d.canvas.h) d.canvas.h = Math.round(bottom + 80);
+    });
+    get().notify(`已添加 ${name}`);
+  },
+
+  addZone: (opts) => {
+    const w = opts?.w ?? 460;
+    const h = opts?.h ?? 320;
+    const label = opts?.label ?? '新区域';
+    const color = opts?.color ?? ZONE_COLORS[2].value;
+    get().commit((d) => {
+      const p = currentPlan(d);
+      const spot = freeCenter(p, d.canvas, w, h);
+      p.zones.push({
+        id: uid(),
+        x: Math.round(spot.x - w / 2),
+        y: Math.round(spot.y - h / 2),
+        w, h, label, color, rotation: 0,
+      });
+      if (spot.x + w / 2 > d.canvas.w) d.canvas.w = Math.round(spot.x + w / 2 + 60);
+      if (spot.y + h / 2 > d.canvas.h) d.canvas.h = Math.round(spot.y + h / 2 + 60);
+    });
+    get().notify(`已添加「${label}」，可拖动与缩放`);
+  },
+  updateZone: (id, patch) => get().commit((d) => {
+    const z = currentPlan(d).zones.find((x) => x.id === id);
+    if (z) Object.assign(z, patch);
+  }),
+  moveZone: (id, x, y) => {
+    set((s) => {
+      const draft: ProjectData = JSON.parse(JSON.stringify(s.project));
+      const z = currentPlan(draft).zones.find((item) => item.id === id);
+      if (z) { z.x = x; z.y = y; }
+      return { project: draft };
+    });
+  },
+  resizeZone: (id, w, h) => {
+    set((s) => {
+      const draft: ProjectData = JSON.parse(JSON.stringify(s.project));
+      const z = currentPlan(draft).zones.find((item) => item.id === id);
+      if (z) { z.w = Math.max(140, Math.round(w)); z.h = Math.max(110, Math.round(h)); }
+      return { project: draft };
+    });
+  },
+  deleteZone: (id) => get().commit((d) => {
+    const p = currentPlan(d);
+    p.zones = p.zones.filter((z) => z.id !== id);
+  }),
+
+  addDecor: (opts) => {
+    const size = DECOR_SIZE[opts.kind] ?? { w: 100, h: 100 };
+    const w = opts.w ?? size.w;
+    const h = opts.h ?? size.h;
+    get().commit((d) => {
+      const p = currentPlan(d);
+      const spot = freeCenter(p, d.canvas, w, h);
+      p.decors.push({
+        id: uid(), kind: opts.kind,
+        x: spot.x, y: spot.y,
+        w, h, rotation: 0,
+        label: opts.label, color: opts.color, dataUrl: opts.dataUrl,
+      });
+      if (spot.x + w / 2 > d.canvas.w) d.canvas.w = Math.round(spot.x + w / 2 + 60);
+      if (spot.y + h / 2 > d.canvas.h) d.canvas.h = Math.round(spot.y + h / 2 + 60);
+    });
+    get().notify('素材已放到画布中央，拖动调整位置');
+  },
+  updateDecor: (id, patch) => get().commit((d) => {
+    const t = currentPlan(d).decors.find((x) => x.id === id);
+    if (t) Object.assign(t, patch);
+  }),
+  moveDecor: (id, x, y) => {
+    set((s) => {
+      const draft: ProjectData = JSON.parse(JSON.stringify(s.project));
+      const t = currentPlan(draft).decors.find((item) => item.id === id);
+      if (t) { t.x = x; t.y = y; }
+      return { project: draft };
+    });
+  },
+  resizeDecor: (id, w, h) => {
+    set((s) => {
+      const draft: ProjectData = JSON.parse(JSON.stringify(s.project));
+      const t = currentPlan(draft).decors.find((item) => item.id === id);
+      if (t) { t.w = Math.max(28, Math.round(w)); t.h = Math.max(28, Math.round(h)); }
+      return { project: draft };
+    });
+  },
+  deleteDecor: (id) => get().commit((d) => {
+    const p = currentPlan(d);
+    p.decors = p.decors.filter((x) => x.id !== id);
+  }),
+
+  applySceneTemplate: () => {
+    const plan = currentPlan(get().project);
+    const tpl = buildSceneTemplate(plan.scene);
+    get().commit((d) => {
+      const p = currentPlan(d);
+      p.tables = tpl.tables.map((t) => ({ ...t }));
+      p.zones = tpl.zones.map((z) => ({ ...z }));
+      p.decors = tpl.decors.map((x) => ({ ...x }));
+      p.doors = tpl.doors.map((x) => ({ ...x }));
+      d.canvas = { ...tpl.canvas };
+    });
+    set({ selectedTableId: null });
+    get().notify(`已生成「${SCENE_LABEL[plan.scene]}」场景模板`);
   },
   setFloorPlan: (floorPlan) => {
     get().commit((d) => { currentPlan(d).floorPlan = floorPlan; });
@@ -406,10 +600,13 @@ export const useStore = create<State & Actions>((set, get) => ({
     const plan = currentPlan(project);
     if (plan.scene === scene) return;
     const shape: TableShape = sceneToShape(scene);
+    set({ addShape: shape });
     get().commit((d) => {
       const p = currentPlan(d);
       p.scene = scene;
       p.tables = p.tables.map((t) => {
+        // 舞台/主席台是独立对象，切场景时保留，避免把舞台压成普通桌子
+        if (t.shape === 'stage') return t;
         // 保留原有人数与就座人员顺序，按人数重建合适桌径与座位
         const oldPersonIds = t.seats.map((s) => s.personId);
         const count = t.seats.length || (scene === 'auditorium' ? 24 : 8);
@@ -421,6 +618,8 @@ export const useStore = create<State & Actions>((set, get) => ({
         updated.seats.forEach((s, i) => { if (oldPersonIds[i]) s.personId = oldPersonIds[i]; });
         return assignRoles(updated);
       });
+      // 桌型变化后尺寸差异很大，自动把挤在一起的桌子排开
+      resolveOverlaps(p.tables, d.canvas);
     });
     get().notify(`已切换为${SCENE_LABEL[scene]}，桌子同步更新`);
   },
@@ -486,6 +685,9 @@ export const useStore = create<State & Actions>((set, get) => ({
       });
 
       p.tables = newTables;
+      // 全量导入为全新场地，清掉旧分区/素材，避免尺寸错位
+      p.zones = [];
+      p.decors = [];
     });
   },
 

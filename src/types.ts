@@ -1,7 +1,40 @@
 export type SceneType = 'round' | 'long' | 'meeting' | 'auditorium';
-export type TableShape = 'round' | 'rect' | 'theater';
+export type TableShape = 'round' | 'rect' | 'theater' | 'stage';
 export type SeatRole = 'host' | 'guest';
 export type DoorKind = 'single' | 'double' | 'triple' | 'four';
+
+/** 区域划分：半透明色块，用于大会堂/会议室的功能分区 */
+export interface Zone {
+  id: string;
+  /** 左上角坐标 */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  color: string;
+  rotation: number;
+}
+
+/** 素材类型（装饰物，不含座位） */
+export type DecorKind =
+  | 'podium' | 'screen' | 'backdrop' | 'column' | 'plant'
+  | 'buffet' | 'dance' | 'sign' | 'sofa' | 'cake' | 'custom';
+
+export interface Decor {
+  id: string;
+  kind: DecorKind;
+  /** 中心点坐标 */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: number;
+  label?: string;
+  color?: string;
+  /** 自定义上传图片（base64） */
+  dataUrl?: string;
+}
 
 export interface Seat {
   id: string;
@@ -73,6 +106,8 @@ export interface Plan {
   name: string;
   scene: SceneType;
   tables: TableItem[];
+  zones: Zone[];
+  decors: Decor[];
   doors: Door[];
   floorPlan?: FloorPlan;
   /** 画布背景色，不填使用主题默认 */
@@ -116,6 +151,44 @@ export const SCENE_LABEL: Record<SceneType, string> = {
   auditorium: '大会堂',
 };
 
+export const SCENE_DESC: Record<SceneType, string> = {
+  round: '多桌并排，主桌居中，圆形环位',
+  long: '长条桌，主位在桌首，两侧宾客交替',
+  meeting: '会议长桌 / 圆桌议事，领导位在端头',
+  auditorium: '舞台主席台 + 台下分区观众席',
+};
+
+export const SHAPE_LABEL: Record<TableShape, string> = {
+  round: '圆桌',
+  rect: '长桌',
+  theater: '剧院式',
+  stage: '舞台',
+};
+
+export const DECOR_LABEL: Record<DecorKind, string> = {
+  podium: '讲台',
+  screen: 'LED 屏',
+  backdrop: '舞台背景',
+  column: '立柱',
+  plant: '绿植',
+  buffet: '自助餐台',
+  dance: '舞池',
+  sign: '指示牌',
+  sofa: '沙发',
+  cake: '香槟塔',
+  custom: '自定义图片',
+};
+
+/** 分区可选颜色 */
+export const ZONE_COLORS: { name: string; value: string }[] = [
+  { name: '主宾红', value: '#c1604a' },
+  { name: '舞台金', value: '#b8892f' },
+  { name: '观众蓝', value: '#4b7aa8' },
+  { name: '媒体灰', value: '#6b7280' },
+  { name: '签到绿', value: '#5b8261' },
+  { name: '合作紫', value: '#7c6ba3' },
+];
+
 /**
  * 高对比配色主题：
  * 画布背景走「浅灰暖调」，桌子走「纯白 + 深色描边」，
@@ -154,6 +227,8 @@ export const TABLE_COLORS: { name: string; top: string; bottom: string; border: 
   { name: '苔绿', top: '#eaf0e6', bottom: '#d7e3d0', border: '#89a07c' },
   { name: '藕粉', top: '#f8eceb', bottom: '#edd9d7', border: '#b98f8c' },
   { name: '灰紫', top: '#efecf4', bottom: '#ddd7e6', border: '#9286a6' },
+  { name: '香槟金', top: '#f7ecd6', bottom: '#e8d3ad', border: '#b99660' },
+  { name: '宴会红', top: '#f7e5e2', bottom: '#e9cbc7', border: '#b9857e' },
 ];
 
 /** 画布背景可选颜色 */

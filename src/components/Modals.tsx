@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import type { Person, SceneType } from '../types';
-import { SCENE_LABEL } from '../types';
+import type { Person, SceneType, TableShape } from '../types';
+import { SCENE_LABEL, SHAPE_LABEL } from '../types';
 import { useStore } from '../store';
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
@@ -24,23 +24,38 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 export function BatchModal({ onClose }: { onClose: () => void }) {
-  const { addTables, project } = useStore();
+  const { addTables, project, addShape, setAddShape } = useStore();
   const plan = project.plans.find((p) => p.id === project.activePlanId)!;
   const [count, setCount] = useState(5);
-  const [seats, setSeats] = useState(8);
+  const [seats, setSeats] = useState(addShape === 'stage' ? 9 : addShape === 'theater' ? 24 : 10);
   return (
     <Modal title="批量生成桌子" onClose={onClose}>
       <div className="space-y-4">
+        <div>
+          <label className="label">桌型</label>
+          <div className="grid grid-cols-4 gap-1.5">
+            {(['round', 'rect', 'theater', 'stage'] as TableShape[]).map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setAddShape(s)}
+                className={`rounded-lg border px-2 py-1.5 text-xs transition ${addShape === s ? 'border-accent bg-[#fdf0ea] text-accent' : 'border-stone-200 text-stone-600 hover:border-stone-300'}`}
+              >
+                {SHAPE_LABEL[s]}
+              </button>
+            ))}
+          </div>
+        </div>
         <div>
           <label className="label">桌子数量</label>
           <input type="number" min={1} max={100} className="input" value={count} onChange={(e) => setCount(Number(e.target.value))} />
         </div>
         <div>
           <label className="label">每桌座位数</label>
-          <input type="number" min={2} max={60} className="input" value={seats} onChange={(e) => setSeats(Number(e.target.value))} />
+          <input type="number" min={1} max={60} className="input" value={seats} onChange={(e) => setSeats(Number(e.target.value))} />
         </div>
         <div className="rounded-lg bg-stone-50 p-3 text-xs text-stone-500">
-          当前场景：{SCENE_LABEL[plan.scene]}。桌子将自动网格排布，之后可自由拖动。
+          当前场景：{SCENE_LABEL[plan.scene]}。桌型可自由选择（会议室可放圆桌会议或长条会议桌），生成后可自由拖动。
         </div>
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" className="btn" onClick={onClose}>取消</button>
