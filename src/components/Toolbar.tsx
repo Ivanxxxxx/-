@@ -1,0 +1,155 @@
+import { useRef, useState } from 'react';
+import {
+  Camera, ChevronDown, Copy, DoorOpen, FileJson, Grid2X2, LayoutGrid,
+  Plus, Redo2, Sparkles, Trash2, Undo2, Upload,
+} from 'lucide-react';
+import type { SceneType } from '../types';
+import { SCENE_LABEL } from '../types';
+import { useStore } from '../store';
+import { captureCanvas, exportProject } from '../lib/export';
+
+interface Props {
+  captureRef: React.RefObject<HTMLDivElement>;
+  placingDoor: boolean;
+  setPlacingDoor: (v: boolean) => void;
+  onBatch: () => void;
+  onNewPlan: () => void;
+}
+
+export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBatch, onNewPlan }: Props) {
+  const {
+    project, past, future, undo, redo, addTable, setProjectName, loadSample,
+    switchPlan, duplicatePlan, deletePlan, renamePlan, autoSeat, applyDoorRoles, clearAllSeats, notify,
+  } = useStore();
+  const [planMenu, setPlanMenu] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const plan = project.plans.find((p) => p.id === project.activePlanId)!;
+
+  const handleCapture = async () => {
+    if (!captureRef.current) return;
+    setCapturing(true);
+    try {
+      await captureCanvas(captureRef.current, project.name || '宴会');
+      notify('座位表图片已导出');
+    } catch {
+      notify('截图失败，请重试');
+    } finally {
+      setCapturing(false);
+    }
+  };
+
+  const handleImport = async (file?: File) => {
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!data.plans || !data.people) throw new Error('格式错误');
+      useStore.getState().replaceProject(data);
+      notify('方案已导入');
+    } catch {
+      notify('导入失败：不是有效的座位方案文件');
+    }
+  };
+
+  const scenes: SceneType[] = ['round', 'long', 'meeting', 'auditorium'];
+
+  return (
+    <header className="z-30 shrink-0 border-b border-stone-200 bg-white">
+      <div className="flex h-14 items-center gap-3 px-4">
+        <div className="flex items-center gap-2">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-white">
+            <LayoutGrid size={17} />
+          </div>
+          <div>
+            <div className="text-sm font-semibold leading-tight tracking-tight text-stone-900">宴席排座</div>
+            <div className="text-[10px] text-stone-400">Seating Planner</div>
+          </div>
+        </div>
+
+        <div className="h-6 w-px bg-stone-200" />
+
+        <input
+          value={project.name}
+          onChange={(e) => setProjectName(e.target.value)}
+          className="w-44 rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-medium text-stone-700 outline-none hover:border-stone-200 focus:border-accent"
+          title="宴会名称"
+        />
+
+        <div className="relative">
+          <button type="button" className="btn py-1.5 text-xs" onClick={() => setPlanMenu((v) => !v)}>
+            {plan.name} <ChevronDown size={12} />
+          </button>
+          {planMenu && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setPlanMenu(false)} />
+              <div className="absolute left-0 top-full z-50 mt-1 w-64 rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl">
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-stone-400">方案列表</div>
+                {project.plans.map((p) => (
+                  <div key={p.id} className={`group flex items-center rounded-lg px-2 py-1.5 text-xs ${p.id === plan.id ? 'bg-[#fdf0ea] text-accent' : 'text-stone-700 hover:bg-stone-50'}`}>
+                    <button type="button" className="flex-1 text-left" onClick={() => { switchPlan(p.id); setPlanMenu(false); }}>
+                      {p.name} <span className="ml-1 text-[10px] text-stone-400">{SCENE_LABEL[p.scene]}</span>
+                    </button>
+                    <button type="button" title="重命名" className="hidden text-stone-400 hover:text-accent group-hover:block" onClick={() => { const name = window.prompt('方案名称', p.name); if (name?.trim()) renamePlan(p.id, name.trim()); }}>
+                      <PencilIcon />
+                    </button>
+                    <button type="button" title="复制" className="hidden text-stone-400 hover:text-accent group-hover:block" onClick={() => duplicatePlan(p.id)}><Copy size={12} /></button>
+                    <button type="button" title="删除" className="hidden text-stone-400 hover:text-red-500 group-hover:block" onClick={() => deletePlan(p.id)}><Trash2 size={12} /></button>
+                  </div>
+                ))}
+                <button type="button" className="mt-1 flex w-full items-center gap-1.5 rounded-lg border-t border-stone-100 px-2 py-2 text-xs text-accent hover:bg-stone-50" onClick={() => { onNewPlan(); setPlanMenu(false); }}>
+                  <Plus size={12} /> 新建方案
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="ml-auto flex items-center gap-1">
+          <button type="button" className="btn btn-ghost p-2" title="撤销" disabled={!past.length} onClick={undo}><Undo2 size={15} /></button>
+          <button type="button" className="btn btn-ghost p-2" title="重做" disabled={!future.length} onClick={redo}><Redo2 size={15} /></button>
+          <div className="mx-1 h-6 w-px bg-stone-200" />
+          <button type="button" className="btn py-1.5 text-xs" onClick={loadSample}><Sparkles size={13} /> 示例</button>
+          <button type="button" className="btn py-1.5 text-xs" onClick={() => fileRef.current?.click()}><Upload size={13} /> 导入</button>
+          <button type="button" className="btn py-1.5 text-xs" onClick={() => exportProject(project)}><FileJson size={13} /> 保存</button>
+          <button type="button" className="btn btn-primary py-1.5 text-xs" disabled={capturing} onClick={handleCapture}><Camera size={13} /> {capturing ? '导出中…' : '导出图片'}</button>
+        </div>
+      </div>
+
+      <div className="flex h-10 items-center gap-1 border-t border-stone-100 px-4">
+        <span className="mr-1 text-[11px] text-stone-400">场景</span>
+        <div className="flex gap-0.5 rounded-lg bg-stone-100 p-0.5">
+          {scenes.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => useStore.getState().addPlan(s)}
+              title={`新建${SCENE_LABEL[s]}方案`}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                plan.scene === s ? 'bg-white text-stone-800 shadow-sm' : 'text-stone-500 hover:text-stone-700'
+              }`}
+            >
+              {SCENE_LABEL[s]}
+            </button>
+          ))}
+        </div>
+        <div className="mx-2 h-5 w-px bg-stone-200" />
+        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={addTable}><Plus size={13} /> 加一桌</button>
+        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={onBatch}><Grid2X2 size={13} /> 批量生成</button>
+        <button type="button" className={`btn btn-ghost py-1 text-xs ${placingDoor ? 'bg-accent text-white hover:bg-accent hover:text-white' : ''}`} onClick={() => setPlacingDoor(!placingDoor)}><DoorOpen size={13} /> 设置门口</button>
+        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={applyDoorRoles}><DoorOpen size={13} /> 生成主位</button>
+        <div className="mx-2 h-5 w-px bg-stone-200" />
+        <button type="button" className="btn py-1 text-xs font-medium text-accent" onClick={autoSeat}><Sparkles size={13} /> 按职务一键排位</button>
+        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={clearAllSeats}>清空座位</button>
+        <input ref={fileRef} type="file" accept=".json" className="hidden" onChange={(e) => { handleImport(e.target.files?.[0]); e.target.value = ''; }} />
+      </div>
+    </header>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
