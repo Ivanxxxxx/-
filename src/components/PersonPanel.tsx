@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
-import { Download, FileSpreadsheet, Pencil, Plus, Search, Trash2, Upload, Users } from 'lucide-react';
+import { Download, Eraser, FileSpreadsheet, Pencil, Plus, Search, Trash2, Upload, Users } from 'lucide-react';
 import type { Person } from '../types';
 import { seatedPersonIds, useStore } from '../store';
 import { downloadRosterTemplate, exportPlanSheet, parseRoster } from '../lib/export';
@@ -47,7 +47,7 @@ function PersonCard({ person, onEdit }: { person: Person; onEdit: (id: string) =
 }
 
 export default function PersonPanel({ onAdd, onEdit }: { onAdd: () => void; onEdit: (id: string) => void }) {
-  const { project, addPeople, notify } = useStore();
+  const { project, addPeople, clearPeople, notify } = useStore();
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'all' | 'pool'>('all');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -65,8 +65,9 @@ export default function PersonPanel({ onAdd, onEdit }: { onAdd: () => void; onEd
       const people = await parseRoster(file);
       if (!people.length) return notify('未读取到有效人员，请检查名单格式');
       addPeople(people);
+      notify(`已导入 ${people.length} 人`);
     } catch {
-      notify('名单解析失败，请确认是 Excel 或 CSV 文件');
+      notify('名单解析失败，请确认是 Word(.docx)、Excel、CSV 或 TXT 文件');
     }
   };
 
@@ -97,7 +98,7 @@ export default function PersonPanel({ onAdd, onEdit }: { onAdd: () => void; onEd
           <div className="mt-10 text-center text-xs text-stone-400">
             <Users size={28} className="mx-auto mb-2 text-stone-300" />
             <div>{project.people.length ? '没有匹配的人员' : '还没有名单'}</div>
-            <div className="mt-1">上传 Excel 或手动添加</div>
+            <div className="mt-1">上传 Word / Excel 或手动添加</div>
           </div>
         ) : (
           filtered.map((p) => (
@@ -116,11 +117,23 @@ export default function PersonPanel({ onAdd, onEdit }: { onAdd: () => void; onEd
         <button type="button" className="btn py-1.5 text-xs" onClick={onAdd}><Plus size={13} /> 手动添加</button>
         <button type="button" className="btn py-1.5 text-xs" onClick={() => downloadRosterTemplate()}><FileSpreadsheet size={13} /> 模板下载</button>
         <button type="button" className="btn py-1.5 text-xs" onClick={() => exportPlanSheet(plan, project.people)}><Download size={13} /> 座位清单</button>
+        <button
+          type="button"
+          className="btn col-span-2 py-1.5 text-xs text-red-600 hover:border-red-300 hover:bg-red-50"
+          disabled={!project.people.length}
+          title="清空所有人员并卸下座位（可撤销）"
+          onClick={() => {
+            if (window.confirm(`确认清空全部 ${project.people.length} 人？已就座的人会自动卸下座位。此操作可撤销。`)) {
+              clearPeople();
+              notify('名单已清空，可用 Ctrl+Z 撤销');
+            }
+          }}
+        ><Eraser size={13} /> 清空名单</button>
       </div>
       <input
         ref={fileRef}
         type="file"
-        accept=".xlsx,.xls,.csv"
+        accept=".docx,.xlsx,.xls,.csv,.txt"
         className="hidden"
         onChange={(e) => { handleFile(e.target.files?.[0]); e.target.value = ''; }}
       />

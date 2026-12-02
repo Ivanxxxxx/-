@@ -1,6 +1,7 @@
 import html2canvas from 'html2canvas';
 import * as XLSX from 'xlsx';
 import type { Person, Plan, ProjectData } from '../types';
+import { parseRosterText, readDocxText, toPeople } from './rosterImport';
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -88,7 +89,22 @@ function inferRank(title: string, explicit: unknown): number {
   return 30;
 }
 
-export function parseRoster(file: File): Promise<Omit<Person, 'id'>[]> {
+export async function parseRoster(file: File): Promise<Omit<Person, 'id'>[]> {
+  const lower = file.name.toLowerCase();
+  // Word 文档：解压 XML → 按段落/分桌解析 → 转为人员
+  if (lower.endsWith('.docx')) {
+    const text = await readDocxText(file);
+    const roster = parseRosterText(text);
+    const people = toPeople(roster);
+    return people;
+  }
+  // .txt / .csv 纯文本名单
+  if (lower.endsWith('.txt') || lower.endsWith('.csv')) {
+    const text = await file.text();
+    const roster = parseRosterText(text);
+    return toPeople(roster);
+  }
+  // Excel 表格
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (e) => {

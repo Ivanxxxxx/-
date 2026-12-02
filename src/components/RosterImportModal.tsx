@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { AlertTriangle, Check, ClipboardPaste, FileText, Upload, Users, X } from 'lucide-react';
 import { parseRosterText, readDocxText, toPeople, type ParsedRoster } from '../lib/rosterImport';
+import { BUILTIN_ROSTER_NAME, BUILTIN_ROSTER_TEXT } from '../data/builtinRoster';
 import { useStore } from '../store';
 
 function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
@@ -73,6 +74,12 @@ export default function RosterImportModal({ onClose }: { onClose: () => void }) 
           <button type="button" className={`btn flex-1 py-2 text-xs ${mode === 'upload' ? 'btn-primary' : ''}`} onClick={() => setMode('upload')}><Upload size={13} /> 上传名单文件</button>
           <button type="button" className={`btn flex-1 py-2 text-xs ${mode === 'paste' ? 'btn-primary' : ''}`} onClick={() => setMode('paste')}><ClipboardPaste size={13} /> 粘贴名单文本</button>
         </div>
+
+        <button
+          type="button"
+          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-accent/40 bg-[#fdf0ea] py-2 text-xs font-medium text-accent hover:bg-[#fbe4d8]"
+          onClick={() => parse(BUILTIN_ROSTER_TEXT, `${BUILTIN_ROSTER_NAME}（内置）`)}
+        ><FileText size={13} /> 一键载入「{BUILTIN_ROSTER_NAME}」</button>
 
         {mode === 'upload' ? (
           <div
