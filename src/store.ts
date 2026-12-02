@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Door, Person, Plan, ProjectData, SceneType, Seat, TableItem } from './types';
+import type { Door, FloorPlan, Person, Plan, ProjectData, SceneType, Seat, TableItem } from './types';
 import { ROLE_LABEL, SCENE_LABEL, uid } from './types';
 import { assignRoles, createTable, generateTables, makeSeats } from './lib/geometry';
 
@@ -93,6 +93,9 @@ interface Actions {
   resizeTable: (id: string, w: number, h: number) => void;
   setTableSeats: (id: string, count: number) => void;
   clearTable: (id: string) => void;
+  clearAllTables: () => void;
+  setFloorPlan: (plan: FloorPlan) => void;
+  removeFloorPlan: () => void;
   addDoor: (x: number, y: number) => void;
   updateDoor: (id: string, patch: Partial<Door>) => void;
   deleteDoor: (id: string) => void;
@@ -297,6 +300,21 @@ export const useStore = create<State & Actions>((set, get) => ({
     const t = currentPlan(d).tables.find((x) => x.id === id);
     if (t) t.seats.forEach((s) => { s.personId = null; });
   }),
+  clearAllTables: () => {
+    const count = currentPlan(get().project).tables.length;
+    if (!count) return get().notify('当前没有桌子');
+    get().commit((d) => { currentPlan(d).tables = []; });
+    set({ selectedTableId: null });
+    get().notify(`已清除 ${count} 张桌子`);
+  },
+  setFloorPlan: (floorPlan) => {
+    get().commit((d) => { currentPlan(d).floorPlan = floorPlan; });
+    get().notify('平面图已载入，可对照摆放桌子');
+  },
+  removeFloorPlan: () => {
+    get().commit((d) => { delete currentPlan(d).floorPlan; });
+    get().notify('已移除平面图');
+  },
 
   addDoor: (x, y) => {
     get().commit((d) => {

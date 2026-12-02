@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import {
-  Camera, ChevronDown, Copy, DoorOpen, FileJson, Grid2X2, LayoutGrid,
+  Camera, ChevronDown, Copy, DoorOpen, FileJson, Grid2X2, ImagePlus, LayoutGrid,
   Plus, Redo2, Sparkles, Trash2, Undo2, Upload,
 } from 'lucide-react';
 import type { SceneType } from '../types';
@@ -14,12 +14,13 @@ interface Props {
   setPlacingDoor: (v: boolean) => void;
   onBatch: () => void;
   onNewPlan: () => void;
+  onFloorPlan: () => void;
 }
 
-export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBatch, onNewPlan }: Props) {
+export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBatch, onNewPlan, onFloorPlan }: Props) {
   const {
     project, past, future, undo, redo, addTable, setProjectName, loadSample,
-    switchPlan, duplicatePlan, deletePlan, renamePlan, autoSeat, applyDoorRoles, clearAllSeats, notify,
+    switchPlan, duplicatePlan, deletePlan, renamePlan, autoSeat, applyDoorRoles, clearAllSeats, clearAllTables, notify,
   } = useStore();
   const [planMenu, setPlanMenu] = useState(false);
   const [capturing, setCapturing] = useState(false);
@@ -135,6 +136,8 @@ export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBat
         <div className="mx-2 h-5 w-px bg-stone-200" />
         <button type="button" className="btn btn-ghost py-1 text-xs" onClick={addTable}><Plus size={13} /> 加一桌</button>
         <button type="button" className="btn btn-ghost py-1 text-xs" onClick={onBatch}><Grid2X2 size={13} /> 批量生成</button>
+        <button type="button" className="btn btn-ghost py-1 text-xs" onClick={onFloorPlan}><ImagePlus size={13} /> 上传平面图</button>
+        <button type="button" className="btn btn-ghost py-1 text-xs text-red-500 hover:text-red-600" onClick={() => { if (window.confirm('确定清除当前方案的所有桌子吗？此操作可撤销。')) clearAllTables(); }}><Trash2 size={13} /> 清空桌子</button>
         <button type="button" className={`btn btn-ghost py-1 text-xs ${placingDoor ? 'bg-accent text-white hover:bg-accent hover:text-white' : ''}`} onClick={() => setPlacingDoor(!placingDoor)}><DoorOpen size={13} /> 设置门口</button>
         <button type="button" className="btn btn-ghost py-1 text-xs" onClick={applyDoorRoles}><DoorOpen size={13} /> 生成主位</button>
         <div className="mx-2 h-5 w-px bg-stone-200" />

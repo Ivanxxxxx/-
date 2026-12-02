@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { Grip, Lock, RotateCw, Trash2, Unlock, X } from 'lucide-react';
 import type { Door, Person, Seat, TableItem } from '../types';
-import { ROLE_COLOR, ROLE_LABEL } from '../types';
+import { ROLE_COLOR } from '../types';
 import { seatedPersonIds, useStore } from '../store';
 
 interface Props {
@@ -20,18 +20,11 @@ interface DragState {
   tableY: number;
 }
 
+/** 名牌 —— 渲染在画布层（与桌子平级），使用世界坐标定位 */
 function SeatBadge({
-  seat,
-  table,
-  person,
-  showName,
-  onEdit,
+  seat, table, person, showName, onEdit,
 }: {
-  seat: Seat;
-  table: TableItem;
-  person?: Person;
-  showName: boolean;
-  onEdit: (id: string) => void;
+  seat: Seat; table: TableItem; person?: Person; showName: boolean; onEdit: (id: string) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({
     id: `seat:${table.id}:${seat.id}`,
@@ -44,16 +37,14 @@ function SeatBadge({
   });
   const [hover, setHover] = useState(false);
   const { unassignPerson, selectPerson } = useStore();
-  // 名牌嵌在桌容器内，使用相对桌心的本地坐标（容器 transform 已处理旋转）
-  const pos = { x: seat.ax, y: seat.ay };
+  // 世界坐标：桌子不旋转名牌也保持正立
+  const pos = { x: table.x + seat.ax, y: table.y + seat.ay };
   const roleColor = ROLE_COLOR[seat.role];
+  const displayLabel = seat.etiquette || (seat.role !== 'guest' ? seat.index + 1 : '');
 
   return (
     <div
-      ref={(node) => {
-        setNodeRef(node);
-        drag.setNodeRef(node);
-      }}
+      ref={(node) => { setNodeRef(node); drag.setNodeRef(node); }}
       className="absolute -translate-x-1/2 -translate-y-1/2"
       style={{ left: pos.x, top: pos.y }}
       onPointerDown={(e) => e.stopPropagation()}
@@ -67,7 +58,7 @@ function SeatBadge({
         title={person ? '拖动换位 · 双击移出座位' : '拖入名牌或点击分配'}
         {...drag.attributes}
         {...drag.listeners}
-        className={`group relative flex h-[38px] min-w-[62px] max-w-[92px] items-center justify-center rounded-md border px-1.5 text-[11px] leading-tight shadow-sm transition-all ${
+        className={`group relative flex h-[38px] min-w-[64px] max-w-[96px] items-center justify-center rounded-md border px-1.5 text-[11px] leading-tight shadow-sm transition-all ${
           isOver
             ? 'scale-110 border-accent bg-[#fdf0ea] ring-2 ring-accent/30'
             : person
@@ -76,43 +67,26 @@ function SeatBadge({
         }`}
       >
         {seat.role !== 'guest' && (
-          <span
-            className="absolute -left-1 -top-1 h-2.5 w-2.5 rounded-full border border-white"
-            style={{ background: roleColor }}
-          />
+          <span className="absolute -left-1 -top-1 h-2.5 w-2.5 rounded-full border border-white" style={{ background: roleColor }} />
         )}
-        <span className="truncate font-medium">
-          {showName && person ? person.name : seat.role !== 'guest' ? ROLE_LABEL[seat.role] : seat.index + 1}
-        </span>
-        {person && (
-          <span
-            className="absolute bottom-0 left-1 right-1 h-[2px] rounded-full"
-            style={{ background: roleColor }}
-          />
-        )}
+        <span className="truncate font-medium">{showName && person ? person.name : displayLabel}</span>
+        {person && <span className="absolute bottom-0 left-1 right-1 h-[2px] rounded-full" style={{ background: roleColor }} />}
       </button>
       {hover && person && (
         <div className="seat-tooltip pointer-events-none absolute bottom-[calc(100%+8px)] left-1/2 z-50 w-52 -translate-x-1/2 rounded-xl border border-stone-200 bg-white p-3 text-left shadow-xl">
           <div className="flex items-center justify-between">
             <span className="text-sm font-semibold text-stone-900">{person.name}</span>
-            <span className="chip" style={{ color: roleColor, background: `${roleColor}18` }}>
-              {ROLE_LABEL[seat.role]}
-            </span>
+            <span className="chip" style={{ color: roleColor, background: `${roleColor}18` }}>{seat.etiquette || '宾客'}</span>
           </div>
           <div className="mt-1.5 space-y-1 text-xs text-stone-500">
             <div>职务：{person.title || '—'}</div>
             <div>单位：{person.org || '—'}</div>
-            <div>席位：{table.name} · 第 {seat.index + 1} 位</div>
+            <div>席位：{table.name} · {seat.etiquette || `第 ${seat.index + 1} 位`}</div>
             {person.tags.length > 0 && <div>标签：{person.tags.join('、')}</div>}
             {person.note && <div className="text-accent">备注：{person.note}</div>}
           </div>
-          <button
-            type="button"
-            className="pointer-events-auto mt-2 text-[11px] text-accent hover:underline"
-            onClick={() => { selectPerson(person.id); onEdit(person.id); }}
-          >
-            编辑信息 →
-          </button>
+          <button type="button" className="pointer-events-auto mt-2 text-[11px] text-accent hover:underline"
+            onClick={() => { selectPerson(person.id); onEdit(person.id); }}>编辑信息 →</button>
         </div>
       )}
     </div>
@@ -120,29 +94,12 @@ function SeatBadge({
 }
 
 function TableView({
-  table,
-  people,
-  selected,
-  showName,
-  zoom,
-  placingDoor,
-  onDoorPlaced,
-  onEditPerson,
+  table, selected, zoom, placingDoor, onDoorPlaced,
 }: {
-  table: TableItem;
-  people: Person[];
-  selected: boolean;
-  showName: boolean;
-  zoom: number;
-  placingDoor: boolean;
-  onDoorPlaced: () => void;
-  onEditPerson: (id: string) => void;
+  table: TableItem; selected: boolean; zoom: number; placingDoor: boolean; onDoorPlaced: () => void;
 }) {
-  const {
-    beginDrag, moveTable, endDrag, selectTable, updateTable, rotateTable, deleteTable, addDoor,
-  } = useStore();
+  const { beginDrag, moveTable, endDrag, selectTable, updateTable, deleteTable, addDoor, rotateTable } = useStore();
   const drag = useRef<DragState | null>(null);
-  const personMap = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (placingDoor) {
@@ -167,14 +124,11 @@ function TableView({
     const snap = (v: number) => Math.round(v / 8) * 8;
     moveTable(drag.current.id, snap(drag.current.tableX + dx), snap(drag.current.tableY + dy));
   };
-  const handlePointerUp = () => {
-    if (drag.current) { endDrag(); drag.current = null; }
-  };
+  const handlePointerUp = () => { if (drag.current) { endDrag(); drag.current = null; } };
 
-  const shapeStyle: React.CSSProperties =
-    table.shape === 'round'
-      ? { borderRadius: '50%' }
-      : { borderRadius: table.shape === 'theater' ? '6px' : '14px' };
+  const shapeStyle: React.CSSProperties = table.shape === 'round'
+    ? { borderRadius: '50%' }
+    : { borderRadius: table.shape === 'theater' ? '6px' : '14px' };
 
   return (
     <div
@@ -192,8 +146,7 @@ function TableView({
         } ${table.locked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}`}
         style={{
           ...shapeStyle,
-          width: table.w,
-          height: table.h,
+          width: table.w, height: table.h,
           background: table.shape === 'round'
             ? 'radial-gradient(circle at 35% 30%, #fffdfb, #f5f0e9)'
             : 'linear-gradient(145deg, #fffdfb, #f5f0e9)',
@@ -205,85 +158,44 @@ function TableView({
         </div>
         {selected && (
           <>
-            <button
-              type="button"
-              title="旋转 15°"
+            <button type="button" title="旋转 15°"
               className="absolute -right-3 -top-3 flex h-6 w-6 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-500 shadow hover:text-accent"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => rotateTable(table.id, 15)}
-            >
+              onPointerDown={(e) => e.stopPropagation()} onClick={() => rotateTable(table.id, 15)}>
               <RotateCw size={12} />
             </button>
-            <button
-              type="button"
-              title={table.locked ? '解锁' : '锁定'}
+            <button type="button" title={table.locked ? '解锁' : '锁定'}
               className="absolute -left-3 -top-3 flex h-6 w-6 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-500 shadow hover:text-accent"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => updateTable(table.id, { locked: !table.locked })}
-            >
+              onPointerDown={(e) => e.stopPropagation()} onClick={() => updateTable(table.id, { locked: !table.locked })}>
               {table.locked ? <Lock size={12} /> : <Unlock size={12} />}
             </button>
-            <button
-              type="button"
-              title="删除桌子"
+            <button type="button" title="删除桌子"
               className="absolute -bottom-3 left-1/2 flex h-6 w-6 -translate-x-1/2 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-500 shadow hover:text-red-500"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => deleteTable(table.id)}
-            >
+              onPointerDown={(e) => e.stopPropagation()} onClick={() => deleteTable(table.id)}>
               <Trash2 size={12} />
             </button>
           </>
         )}
       </div>
-      {table.seats.map((seat) => (
-        <SeatBadge
-          key={seat.id}
-          seat={seat}
-          table={table}
-          person={seat.personId ? personMap.get(seat.personId) : undefined}
-          showName={showName}
-          onEdit={onEditPerson}
-        />
-      ))}
     </div>
   );
 }
 
-function DoorView({ door, selected }: { door: Door; selected: boolean }) {
-  const { selectTable, updateDoor, deleteDoor } = useStore();
+function DoorView({ door }: { door: Door }) {
+  const { updateDoor, deleteDoor } = useStore();
   return (
-    <div
-      className="group absolute -translate-x-1/2 -translate-y-1/2"
-      style={{ left: door.x, top: door.y }}
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => { e.stopPropagation(); selectTable(null); }}
-    >
-      <div
-        className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold shadow-sm ${
-          selected ? 'border-accent bg-accent text-white' : 'border-stone-800 bg-stone-800 text-white'
-        }`}
-      >
-        <Grip size={11} />
-        {door.label}
-        <button
-          type="button"
-          className="ml-0.5 hidden text-white/60 hover:text-white group-hover:block"
-          onClick={(e) => { e.stopPropagation(); deleteDoor(door.id); }}
-        >
-          <X size={11} />
-        </button>
+    <div className="group absolute -translate-x-1/2 -translate-y-1/2" style={{ left: door.x, top: door.y }}
+      onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center gap-1 rounded-full border border-stone-800 bg-stone-800 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm">
+        <Grip size={11} /> {door.label}
+        <button type="button" className="ml-0.5 hidden text-white/60 hover:text-white group-hover:block"
+          onClick={(e) => { e.stopPropagation(); deleteDoor(door.id); }}><X size={11} /></button>
       </div>
       <div className="mx-auto h-5 w-0.5 bg-stone-800/40" />
-      <select
-        value={door.side}
-        onChange={(e) => updateDoor(door.id, { side: e.target.value as Door['side'] })}
+      <select value={door.side} onChange={(e) => updateDoor(door.id, { side: e.target.value as Door['side'] })}
         className="absolute left-1/2 top-full z-10 -translate-x-1/2 rounded border border-stone-200 bg-white px-1 text-[10px] opacity-0 shadow group-hover:opacity-100"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <option value="top">上方</option>
-        <option value="bottom">下方</option>
-        <option value="left">左侧</option>
-        <option value="right">右侧</option>
+        onClick={(e) => e.stopPropagation()}>
+        <option value="top">上方</option><option value="bottom">下方</option>
+        <option value="left">左侧</option><option value="right">右侧</option>
       </select>
     </div>
   );
@@ -293,6 +205,7 @@ export default function Canvas({ captureRef, placingDoor, onDoorPlaced, onEditPe
   const { project, showGrid, showNames, zoom, selectedTableId, selectTable, clearTable } = useStore();
   const plan = project.plans.find((p) => p.id === project.activePlanId)!;
   const seated = useMemo(() => seatedPersonIds(project), [project]);
+  const peopleMap = useMemo(() => new Map(project.people.map((p) => [p.id, p])), [project.people]);
   const { setNodeRef, isOver } = useDroppable({ id: 'pool', data: { type: 'pool' } });
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const panRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
@@ -337,10 +250,9 @@ export default function Canvas({ captureRef, placingDoor, onDoorPlaced, onEditPe
         onPointerUp={handleCanvasPointerUp}
         onPointerCancel={handleCanvasPointerUp}
         onWheel={(e) => {
-          if (e.ctrlKey || e.metaKey) {
-            e.preventDefault();
-            useStore.getState().setZoom(zoom + (e.deltaY < 0 ? 0.1 : -0.1));
-          }
+          e.preventDefault();
+          const delta = e.deltaY < 0 ? 0.08 : -0.08;
+          useStore.getState().setZoom(useStore.getState().zoom + delta);
         }}
         className={`relative min-h-0 flex-1 overflow-hidden ${showGrid ? 'canvas-grid' : 'bg-paper'} ${placingDoor ? 'cursor-crosshair' : 'cursor-grab'}`}
       >
@@ -348,54 +260,56 @@ export default function Canvas({ captureRef, placingDoor, onDoorPlaced, onEditPe
           className="absolute left-0 top-0 origin-top-left"
           style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, width: project.canvas.w, height: project.canvas.h }}
         >
-          {plan.doors.map((door) => <DoorView key={door.id} door={door} selected={false} />)}
-          {plan.tables.map((table) => (
-            <TableView
-              key={table.id}
-              table={table}
-              people={project.people}
-              selected={selectedTableId === table.id}
-              showName={showNames}
-              zoom={zoom}
-              placingDoor={placingDoor}
-              onDoorPlaced={onDoorPlaced}
-              onEditPerson={onEditPerson}
+          {/* 场地平面图背景 */}
+          {plan.floorPlan && (
+            <img
+              src={plan.floorPlan.dataUrl}
+              alt="场地平面图"
+              draggable={false}
+              className="pointer-events-none absolute select-none"
+              style={{
+                left: plan.floorPlan.x, top: plan.floorPlan.y,
+                width: plan.floorPlan.w, height: plan.floorPlan.h,
+                opacity: plan.floorPlan.opacity,
+              }}
             />
-          ))}
+          )}
+          {plan.doors.map((door) => <DoorView key={door.id} door={door} />)}
+          {plan.tables.map((table) => <TableView key={table.id} table={table} selected={selectedTableId === table.id} zoom={zoom} placingDoor={placingDoor} onDoorPlaced={onDoorPlaced} />)}
+          {/* 名牌渲染在画布层，与桌子平级，使用世界坐标 */}
+          {plan.tables.flatMap((table) => table.seats.map((seat) => (
+            <SeatBadge key={seat.id} seat={seat} table={table}
+              person={seat.personId ? peopleMap.get(seat.personId) : undefined}
+              showName={showNames} onEdit={onEditPerson} />
+          )))}
           {!plan.tables.length && (
-            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center text-stone-400">
+            <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center text-stone-400">
               <div className="text-lg font-medium">画布还是空的</div>
-              <div className="mt-1 text-sm">从上方工具栏添加桌子，或载入示例数据</div>
+              <div className="mt-1 text-sm">添加桌子、上传平面图，或载入示例数据</div>
             </div>
           )}
         </div>
 
-        <div className="absolute bottom-4 left-4 flex flex-col gap-2">
+        <div className="absolute bottom-4 left-4 flex flex-col gap-2" onPointerDown={(e) => e.stopPropagation()}>
           <div ref={setNodeRef} className={`rounded-lg border px-3 py-2 text-[11px] shadow-sm transition ${isOver ? 'border-accent bg-[#fdf0ea] text-accent' : 'border-stone-200 bg-white/90 text-stone-500'}`}>
             拖到此处 = 移回候场区
           </div>
           {selectedTableId && (
-            <button type="button" onClick={() => clearTable(selectedTableId)} className="btn text-xs shadow-sm">
-              清空选中桌子
-            </button>
+            <button type="button" onClick={() => clearTable(selectedTableId)} className="btn text-xs shadow-sm">清空选中桌子</button>
           )}
         </div>
 
-        <div className="absolute bottom-4 right-4 flex items-center gap-1 rounded-lg border border-stone-200 bg-white/95 px-2 py-1 shadow-sm">
-          <button type="button" className="btn btn-ghost h-6 w-6 p-0" onClick={() => useStore.getState().setZoom(zoom - 0.1)}>−</button>
+        <div className="absolute bottom-4 right-4 flex items-center gap-1 rounded-lg border border-stone-200 bg-white/95 px-2 py-1 shadow-sm" onPointerDown={(e) => e.stopPropagation()}>
+          <button type="button" className="btn btn-ghost h-6 w-6 p-0" title="缩小" onClick={() => useStore.getState().setZoom(useStore.getState().zoom - 0.1)}>−</button>
           <span className="w-10 text-center text-xs tabular-nums text-stone-600">{Math.round(zoom * 100)}%</span>
-          <button type="button" className="btn btn-ghost h-6 w-6 p-0" onClick={() => useStore.getState().setZoom(zoom + 0.1)}>+</button>
+          <button type="button" className="btn btn-ghost h-6 w-6 p-0" title="放大" onClick={() => useStore.getState().setZoom(useStore.getState().zoom + 0.1)}>+</button>
           <button type="button" className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => { setPan({ x: 0, y: 0 }); useStore.getState().setZoom(1); }}>复位</button>
-          <button type="button" className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => setPanelOpen((v) => !v)}>网格</button>
+          <button type="button" className="btn btn-ghost h-6 px-2 text-[11px]" onClick={() => setPanelOpen((v) => !v)}>显示</button>
         </div>
         {panelOpen && (
-          <div className="absolute bottom-14 right-4 rounded-lg border border-stone-200 bg-white p-3 text-xs shadow-lg">
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={showGrid} onChange={() => useStore.getState().toggleGrid()} /> 显示网格
-            </label>
-            <label className="mt-2 flex items-center gap-2">
-              <input type="checkbox" checked={showNames} onChange={() => useStore.getState().toggleNames()} /> 名牌显示姓名
-            </label>
+          <div className="absolute bottom-14 right-4 rounded-lg border border-stone-200 bg-white p-3 text-xs shadow-lg" onPointerDown={(e) => e.stopPropagation()}>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={showGrid} onChange={() => useStore.getState().toggleGrid()} /> 显示网格</label>
+            <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={showNames} onChange={() => useStore.getState().toggleNames()} /> 名牌显示姓名</label>
           </div>
         )}
       </div>

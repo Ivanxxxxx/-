@@ -9,6 +9,8 @@ export interface Seat {
   ax: number;
   ay: number;
   role: SeatRole;
+  /** 接待礼仪位次标签，如 主位/主宾/三宾 */
+  etiquette: string;
   personId: string | null;
 }
 
@@ -47,15 +49,34 @@ export interface Person {
   gender?: '男' | '女';
 }
 
+export interface FloorPlan {
+  /** base64 图片 */
+  dataUrl: string;
+  width: number;
+  height: number;
+  /** 图片显示在画布上的左上角与尺寸 */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opacity: number;
+}
+
 export interface Plan {
   id: string;
   name: string;
   scene: SceneType;
   tables: TableItem[];
   doors: Door[];
+  floorPlan?: FloorPlan;
   createdAt: number;
   updatedAt: number;
 }
+
+/** 接待礼仪席位：按主位顺时针，右侧为尊 */
+export const ETIQUETTE_ORDER: string[] = [
+  '主位', '主宾', '副主宾', '三宾', '四宾', '五宾', '六宾', '七宾', '八宾', '九宾', '十宾',
+];
 
 export interface ProjectData {
   name: string;

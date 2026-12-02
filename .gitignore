@@ -3,5 +3,8 @@ dist/
 *.tsbuildinfo
 .DS_Store
 .chrome-*/
+.cdp*/
 screenshot*.png
+verify*.png
+test-floorplan*
 *.local
