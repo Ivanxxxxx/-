@@ -1,7 +1,7 @@
 import { create } from 'zustand';
-import type { Door, FloorPlan, Person, Plan, ProjectData, SceneType, Seat, TableItem } from './types';
+import type { Door, FloorPlan, Person, Plan, ProjectData, SceneType, Seat, TableItem, TableShape } from './types';
 import { ROLE_LABEL, SCENE_LABEL, uid } from './types';
-import { assignRoles, createTable, generateTables, makeSeats } from './lib/geometry';
+import { assignRoles, createTable, generateTables, makeSeats, sceneToShape, shapeSize } from './lib/geometry';
 
 const STORAGE_KEY = 'banquet-seating-project-v1';
 const MAX_HISTORY = 60;
@@ -100,6 +100,8 @@ interface Actions {
   updateDoor: (id: string, patch: Partial<Door>) => void;
   deleteDoor: (id: string) => void;
   applyDoorRoles: () => void;
+  changeScene: (scene: SceneType) => void;
+  importRosterPlan: (roster: import('./lib/rosterImport').ParsedRoster, people: Omit<Person, 'id'>[]) => void;
   addPerson: (person: Omit<Person, 'id'>) => void;
   addPeople: (people: Omit<Person, 'id'>[]) => void;
   updatePerson: (id: string, patch: Partial<Person>) => void;
@@ -252,7 +254,7 @@ export const useStore = create<State & Actions>((set, get) => ({
       const col = count % 4;
       const row = Math.floor(count / 4);
       p.tables.push(createTable(
-        p.scene === 'meeting' ? 'rect' : p.scene === 'auditorium' ? 'theater' : 'round',
+        sceneToShape(p.scene),
         260 + col * 320,
         220 + row * 260,
         `第 ${count + 1} 桌`,
@@ -264,7 +266,7 @@ export const useStore = create<State & Actions>((set, get) => ({
     get().commit((d) => {
       const p = currentPlan(d);
       const existing = p.tables.length;
-      const shape = p.scene === 'meeting' ? 'rect' : p.scene === 'auditorium' ? 'theater' : 'round';
+      const shape = sceneToShape(p.scene);
       const added = generateTables(shape, count, 260 + (existing % 4) * 320, 220 + Math.floor(existing / 4) * 260, seatsPerTable);
       added.forEach((t, i) => { t.name = `第 ${existing + i + 1} 桌`; });
       p.tables.push(...added);
@@ -337,6 +339,86 @@ export const useStore = create<State & Actions>((set, get) => ({
       p.tables = p.tables.map((t) => assignRoles(t, p.doors));
     });
     get().notify('已按门口方向生成主位、主陪等席位');
+  },
+
+  changeScene: (scene) => {
+    const { project } = get();
+    const plan = currentPlan(project);
+    if (plan.scene === scene) return;
+    const shape: TableShape = sceneToShape(scene);
+    const size = shapeSize(shape);
+    get().commit((d) => {
+      const p = currentPlan(d);
+      p.scene = scene;
+      p.tables = p.tables.map((t) => {
+        // 保留原有人数与就座人员顺序，重建座位几何
+        const oldPersonIds = t.seats.map((s) => s.personId);
+        const count = t.seats.length || (scene === 'auditorium' ? 24 : 8);
+        const updated: TableItem = {
+          ...t, shape, w: size.w, h: size.h, rotation: 0,
+          seats: makeSeats(shape, size.w, size.h, count),
+        };
+        updated.seats.forEach((s, i) => { if (oldPersonIds[i]) s.personId = oldPersonIds[i]; });
+        return assignRoles(updated, p.doors);
+      });
+    });
+    get().notify(`已切换为${SCENE_LABEL[scene]}，桌子同步更新`);
+  },
+
+  importRosterPlan: (roster, people) => {
+    get().commit((d) => {
+      const p = currentPlan(d);
+      d.people = people.map((person) => ({ ...person, id: uid() }));
+      // 门口先建立：assignRoles 依赖门口方向决定主位
+      if (!p.doors.length) p.doors = [{ id: uid(), x: d.canvas.w / 2, y: d.canvas.h - 40, side: 'bottom', label: '入口' }];
+      const shape: TableShape = sceneToShape(p.scene);
+      const size = shapeSize(shape);
+      const cellW = shape === 'round' ? 320 : 360;
+      const cellH = shape === 'round' ? 320 : 240;
+      const startX = 260;
+      const startY = 220;
+
+      const newTables: TableItem[] = roster.tables.map((rt, ti) => {
+        const count = Math.max(rt.declaredCount || rt.people.length, rt.people.length, 2);
+        const col = ti % 4;
+        const row = Math.floor(ti / 4);
+        const table: TableItem = {
+          id: uid(), name: rt.name, shape,
+          x: startX + col * cellW, y: startY + row * cellH,
+          w: size.w, h: size.h, rotation: 0,
+          seats: makeSeats(shape, size.w, size.h, count),
+          locked: false, zone: '',
+        };
+        // 先按门口确定礼仪席位，再把高职务者安排到主位/主宾等位次
+        return assignRoles(table, p.doors);
+      });
+
+      // 按名单顺序建人→id 映射
+      const personIdByNameTitle = new Map<string, string>();
+      d.people.forEach((person) => {
+        personIdByNameTitle.set(`${person.name}|${person.title}`, person.id);
+      });
+
+      // 每桌内按 rank 降序排序，主位/主宾/主陪等礼仪位优先安排高职务者
+      newTables.forEach((t, ti) => {
+        const rt = roster.tables[ti];
+        const sorted = [...rt.people].sort((a, b) => b.rank - a.rank);
+        const priority = ['host', 'chief', 'deputy', 'companion'] as Seat['role'][];
+        const seatOrder: Seat[] = [];
+        priority.forEach((role) => {
+          const seat = t.seats.find((s) => s.role === role);
+          if (seat) seatOrder.push(seat);
+        });
+        t.seats.forEach((s) => { if (!seatOrder.includes(s)) seatOrder.push(s); });
+        sorted.forEach((pp, i) => {
+          if (i >= seatOrder.length) return;
+          const id = personIdByNameTitle.get(`${pp.name}|${pp.title}`);
+          if (id) seatOrder[i].personId = id;
+        });
+      });
+
+      p.tables = newTables;
+    });
   },
 
   addPerson: (person) => get().commit((d) => { d.people.push({ ...person, id: uid() }); }),

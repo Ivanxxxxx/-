@@ -1,5 +1,30 @@
-import type { Door, Seat, TableItem, TableShape } from '../types';
-import { ETIQUETTE_ORDER, uid } from '../types';
+import type { Door, SceneType, Seat, TableItem, TableShape } from '../types';
+import { uid } from '../types';
+
+const CN_NUM = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+/** 数字转中文（1-99），用于宾客位次标签 */
+function cnNumber(n: number): string {
+  if (n < 10) return CN_NUM[n];
+  const tens = Math.floor(n / 10);
+  const ones = n % 10;
+  return (tens === 1 ? '十' : CN_NUM[tens] + '十') + (ones ? CN_NUM[ones] : '');
+}
+/** 第 guestIndex 位宾客的礼仪标签：1=主宾, 2=副主宾, 3+=三宾/四宾… */
+function guestLabel(i: number): string {
+  if (i === 1) return '主宾';
+  if (i === 2) return '副主宾';
+  return `${cnNumber(i)}宾`;
+}
+
+/** 场景 → 桌型：圆桌=round，长桌/会议=rect，大会堂=theater */
+export function sceneToShape(scene: SceneType): TableShape {
+  return scene === 'auditorium' ? 'theater' : scene === 'round' ? 'round' : 'rect';
+}
+
+/** 桌型默认尺寸 */
+export function shapeSize(shape: TableShape): { w: number; h: number } {
+  return shape === 'round' ? { w: 150, h: 150 } : shape === 'theater' ? { w: 320, h: 200 } : { w: 260, h: 110 };
+}
 
 /** 生成座位布局（相对桌子中心的本地坐标） */
 export function makeSeats(shape: TableShape, w: number, h: number, count: number): Seat[] {
@@ -97,11 +122,10 @@ export function assignRoles(table: TableItem, doors: Door[]): TableItem {
       return da - db;
     });
 
-  // 宾客序列从"主宾"开始（ETIQUETTE_ORDER[0] 是主位，已单独分配）
+  // 宾客序列从"主宾"开始，一直排到末位（支持任意人数桌）
   let guestIndex = 1;
   for (const seat of guests) {
-    if (guestIndex >= ETIQUETTE_ORDER.length) break;
-    seat.etiquette = ETIQUETTE_ORDER[guestIndex];
+    seat.etiquette = guestLabel(guestIndex);
     seat.role = guestIndex === 1 ? 'chief' : guestIndex === 2 ? 'deputy' : 'guest';
     assigned.add(seat.id);
     guestIndex++;

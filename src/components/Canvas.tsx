@@ -58,7 +58,7 @@ function SeatBadge({
         title={person ? '拖动换位 · 双击移出座位' : '拖入名牌或点击分配'}
         {...drag.attributes}
         {...drag.listeners}
-        className={`group relative flex h-[38px] min-w-[64px] max-w-[96px] items-center justify-center rounded-md border px-1.5 text-[11px] leading-tight shadow-sm transition-all ${
+        className={`group relative flex min-h-[38px] min-w-[64px] max-w-[100px] flex-col items-center justify-center rounded-md border px-1.5 py-1 text-[11px] leading-tight shadow-sm transition-all ${
           isOver
             ? 'scale-110 border-accent bg-[#fdf0ea] ring-2 ring-accent/30'
             : person
@@ -69,7 +69,10 @@ function SeatBadge({
         {seat.role !== 'guest' && (
           <span className="absolute -left-1 -top-1 h-2.5 w-2.5 rounded-full border border-white" style={{ background: roleColor }} />
         )}
-        <span className="truncate font-medium">{showName && person ? person.name : displayLabel}</span>
+        {seat.etiquette && seat.role !== 'guest' && (
+          <span className="mb-0.5 text-[9px] font-medium leading-none" style={{ color: roleColor }}>{seat.etiquette}</span>
+        )}
+        <span className="max-w-full truncate font-medium">{showName && person ? person.name : displayLabel}</span>
         {person && <span className="absolute bottom-0 left-1 right-1 h-[2px] rounded-full" style={{ background: roleColor }} />}
       </button>
       {hover && person && (

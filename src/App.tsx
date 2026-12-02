@@ -9,12 +9,13 @@ import PersonPanel from './components/PersonPanel';
 import Canvas from './components/Canvas';
 import { BatchModal, NewPlanModal, PersonModal } from './components/Modals';
 import FloorPlanModal from './components/FloorPlanModal';
+import RosterImportModal from './components/RosterImportModal';
 import { useStore } from './store';
 
 export default function App() {
   const captureRef = useRef<HTMLDivElement>(null);
   const [placingDoor, setPlacingDoor] = useState(false);
-  const [modal, setModal] = useState<'batch' | 'person' | 'newplan' | 'floorplan' | null>(null);
+  const [modal, setModal] = useState<'batch' | 'person' | 'newplan' | 'floorplan' | 'roster' | null>(null);
   const [editingPerson, setEditingPerson] = useState<string | null>(null);
   const [draggingPerson, setDraggingPerson] = useState<string | null>(null);
   const { toast, clearToast, project, assignPerson, notify } = useStore();
@@ -81,6 +82,7 @@ export default function App() {
         onBatch={() => setModal('batch')}
         onNewPlan={() => setModal('newplan')}
         onFloorPlan={() => setModal('floorplan')}
+        onRosterImport={() => setModal('roster')}
       />
       <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
         <div className="flex min-h-0 flex-1">
@@ -106,6 +108,7 @@ export default function App() {
       {modal === 'person' && <PersonModal personId={editingPerson} onClose={() => setModal(null)} />}
       {modal === 'newplan' && <NewPlanModal onClose={() => setModal(null)} />}
       {modal === 'floorplan' && <FloorPlanModal onClose={() => setModal(null)} />}
+      {modal === 'roster' && <RosterImportModal onClose={() => setModal(null)} />}
 
       {toast && (
         <div className="fixed bottom-6 left-1/2 z-[200] flex -translate-x-1/2 items-center gap-2 rounded-full bg-stone-800 px-4 py-2 text-xs text-white shadow-xl">
