@@ -13,18 +13,52 @@ function downloadBlob(blob: Blob, filename: string) {
 }
 
 export async function captureCanvas(node: HTMLElement, name: string) {
-  const canvas = await html2canvas(node, {
-    backgroundColor: '#faf9f5',
-    scale: 2,
-    useCORS: true,
-    logging: false,
-  });
-  await new Promise<void>((resolve) => {
-    canvas.toBlob((blob) => {
-      if (blob) downloadBlob(blob, `${name}-座位表.png`);
-      resolve();
-    }, 'image/png');
-  });
+  // 截图前临时重置缩放/平移，保证导出的是完整画布而非可视区局部
+  const prevTransform = node.style.transform;
+  const prevWidth = node.style.width;
+  const prevHeight = node.style.height;
+  const w = node.scrollWidth || node.offsetWidth;
+  const h = node.scrollHeight || node.offsetHeight;
+  node.style.transform = 'none';
+
+  try {
+    const canvas = await html2canvas(node, {
+      backgroundColor: null,
+      scale: 2,
+      useCORS: true,
+      logging: false,
+      width: w,
+      height: h,
+      windowWidth: w,
+      windowHeight: h,
+      onclone: (doc) => {
+        // 截图不显示位次标签（1号位/2号位…），只保留姓名与桌子
+        doc.querySelectorAll('[data-seat-label]').forEach((el) => {
+          (el as HTMLElement).style.display = 'none';
+        });
+        // 隐藏编辑态控件（缩放条、拖拽提示、选中手柄）
+        doc.querySelectorAll('[data-edit-only]').forEach((el) => {
+          (el as HTMLElement).style.display = 'none';
+        });
+        // html2canvas 对 boxShadow 渲染有缺陷（会画成灰块），克隆时统一去掉，改用边框保证层次
+        doc.querySelectorAll('[data-capture] *').forEach((el) => {
+          const s = (el as HTMLElement).style;
+          if (s.boxShadow) s.boxShadow = 'none';
+          if (s.filter && s.filter.includes('drop-shadow')) s.filter = 'none';
+        });
+      },
+    });
+    await new Promise<void>((resolve) => {
+      canvas.toBlob((blob) => {
+        if (blob) downloadBlob(blob, `${name}-座位表.png`);
+        resolve();
+      }, 'image/png');
+    });
+  } finally {
+    node.style.transform = prevTransform;
+    node.style.width = prevWidth;
+    node.style.height = prevHeight;
+  }
 }
 
 export function exportProject(project: ProjectData) {

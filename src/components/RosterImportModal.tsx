@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
-import { AlertTriangle, Check, ClipboardPaste, FileText, Upload, Users, X } from 'lucide-react';
+import { AlertTriangle, Check, ClipboardPaste, Upload, UploadCloud, Users, X } from 'lucide-react';
 import { parseRosterText, readDocxText, toPeople, type ParsedRoster } from '../lib/rosterImport';
-import { BUILTIN_ROSTER_NAME, BUILTIN_ROSTER_TEXT } from '../data/builtinRoster';
 import { useStore } from '../store';
 
 function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
@@ -25,6 +24,7 @@ export default function RosterImportModal({ onClose }: { onClose: () => void }) 
   const [roster, setRoster] = useState<ParsedRoster | null>(null);
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const parse = async (raw: string, name: string) => {
@@ -75,20 +75,27 @@ export default function RosterImportModal({ onClose }: { onClose: () => void }) 
           <button type="button" className={`btn flex-1 py-2 text-xs ${mode === 'paste' ? 'btn-primary' : ''}`} onClick={() => setMode('paste')}><ClipboardPaste size={13} /> 粘贴名单文本</button>
         </div>
 
-        <button
-          type="button"
-          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-accent/40 bg-[#fdf0ea] py-2 text-xs font-medium text-accent hover:bg-[#fbe4d8]"
-          onClick={() => parse(BUILTIN_ROSTER_TEXT, `${BUILTIN_ROSTER_NAME}（内置）`)}
-        ><FileText size={13} /> 一键载入「{BUILTIN_ROSTER_NAME}」</button>
-
         {mode === 'upload' ? (
           <div
-            className="cursor-pointer rounded-xl border-2 border-dashed border-stone-200 bg-stone-50 p-8 text-center hover:border-accent"
+            className={`cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition ${
+              dragging ? 'border-accent bg-[#fdf0ea]' : 'border-stone-300 bg-stone-50 hover:border-accent'
+            }`}
             onClick={() => fileRef.current?.click()}
+            onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDragging(true); }}
+            onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setDragging(true); }}
+            onDragLeave={(e) => { e.preventDefault(); e.stopPropagation(); setDragging(false); }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setDragging(false);
+              handleFile(e.dataTransfer.files?.[0]);
+            }}
           >
-            <FileText size={28} className="mx-auto mb-2 text-stone-300" />
-            <div className="text-sm text-stone-600">{busy ? '解析中…' : '点击上传 Word 名单 (.docx)'}</div>
-            <div className="mt-1 text-[11px] text-stone-400">也支持 .txt / .csv，每行「姓名 + 职务（级别）」，用「N号桌（M人）」分桌</div>
+            <UploadCloud size={30} className={`mx-auto mb-2 ${dragging ? 'text-accent' : 'text-stone-300'}`} />
+            <div className="text-sm text-stone-600">
+              {busy ? '解析中…' : dragging ? '松开鼠标即可导入' : '把 Word 名单拖到这里，或点击选择文件'}
+            </div>
+            <div className="mt-1 text-[11px] text-stone-400">支持 .docx / .txt / .csv，每行「姓名 + 职务（级别）」，用「N号桌（M人）」分桌</div>
             <input ref={fileRef} type="file" accept=".docx,.txt,.csv" className="hidden" onChange={(e) => { handleFile(e.target.files?.[0]); e.target.value = ''; }} />
           </div>
         ) : (

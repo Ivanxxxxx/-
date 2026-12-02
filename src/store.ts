@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Door, FloorPlan, Person, Plan, ProjectData, SceneType, Seat, TableItem, TableShape } from './types';
 import { DOOR_KIND_LABEL, ROLE_LABEL, SCENE_LABEL, uid } from './types';
-import { assignRoles, createTable, generateTables, makeSeats, orderedSeats, sceneToShape, shapeSize } from './lib/geometry';
+import { assignRoles, autoTableSize, createTable, generateTables, makeSeats, orderedSeats, sceneToShape, SEAT_OFFSET } from './lib/geometry';
 
 const STORAGE_KEY = 'banquet-seating-project-v1';
 const MAX_HISTORY = 60;
@@ -100,7 +100,11 @@ interface Actions {
   removeFloorPlan: () => void;
   addDoor: (x: number, y: number, kind?: import('./types').DoorKind) => void;
   updateDoor: (id: string, patch: Partial<Door>) => void;
+  moveDoor: (id: string, x: number, y: number) => void;
+  resizeDoor: (id: string, width: number) => void;
   deleteDoor: (id: string) => void;
+  setTableColor: (id: string, color: string | undefined) => void;
+  setCanvasColor: (color: string | undefined) => void;
   applyDoorRoles: () => void;
   setMainSeat: (tableId: string, seatId: string) => void;
   changeScene: (scene: SceneType) => void;
@@ -272,9 +276,17 @@ export const useStore = create<State & Actions>((set, get) => ({
       const p = currentPlan(d);
       const existing = p.tables.length;
       const shape = sceneToShape(p.scene);
-      const added = generateTables(shape, count, 260 + (existing % 4) * 320, 220 + Math.floor(existing / 4) * 260, seatsPerTable);
+      const size = autoTableSize(shape, seatsPerTable);
+      const cellW = size.w + SEAT_OFFSET * 2 + 90;
+      const cellH = size.h + SEAT_OFFSET * 2 + 90;
+      const added = generateTables(shape, count, 300 + (existing % 4) * cellW, 260 + Math.floor(existing / 4) * cellH, seatsPerTable);
       added.forEach((t, i) => { t.name = `第 ${existing + i + 1} 桌`; });
       p.tables.push(...added);
+      // 批量新增后按需扩展画布，保证名牌可见
+      const maxRight = Math.max(...p.tables.map((t) => t.x + t.w / 2 + SEAT_OFFSET + 60));
+      const maxBottom = Math.max(...p.tables.map((t) => t.y + t.h / 2 + SEAT_OFFSET + 60));
+      if (maxRight > d.canvas.w) d.canvas.w = Math.round(maxRight + 100);
+      if (maxBottom > d.canvas.h) d.canvas.h = Math.round(maxBottom + 100);
     });
     get().notify(`已生成 ${count} 张桌子`);
   },
@@ -296,12 +308,27 @@ export const useStore = create<State & Actions>((set, get) => ({
   }),
   resizeTable: (id, w, h) => get().commit((d) => {
     const t = currentPlan(d).tables.find((x) => x.id === id);
-    if (t) { t.w = Math.max(80, w); t.h = Math.max(60, h); }
+    if (!t) return;
+    t.w = Math.max(80, w);
+    t.h = Math.max(60, h);
+    // 记录原主位相对序号，缩放后尽量保持同一方位为主位
+    const hostIdx = t.seats.findIndex((s) => s.role === 'host');
+    const prev = t.seats.map((s) => s.personId);
+    t.seats = makeSeats(t.shape, t.w, t.h, t.seats.length);
+    t.seats.forEach((s, i) => { if (prev[i]) s.personId = prev[i]; });
+    const newHostId = hostIdx >= 0 && t.seats[hostIdx] ? t.seats[hostIdx].id : undefined;
+    t.seats = assignRoles(t, newHostId).seats;
   }),
   setTableSeats: (id, count) => get().commit((d) => {
     const t = currentPlan(d).tables.find((x) => x.id === id);
     if (!t) return;
+    const prev = t.seats.map((s) => s.personId);
+    // 人数变化时按新人数自动放大桌径，保证名牌不挤
+    const size = autoTableSize(t.shape, count);
+    t.w = size.w; t.h = size.h;
     t.seats = makeSeats(t.shape, t.w, t.h, count);
+    t.seats.forEach((s, i) => { if (prev[i]) s.personId = prev[i]; });
+    t.seats = assignRoles(t).seats;
   }),
   clearTable: (id) => get().commit((d) => {
     const t = currentPlan(d).tables.find((x) => x.id === id);
@@ -334,6 +361,26 @@ export const useStore = create<State & Actions>((set, get) => ({
     const door = currentPlan(d).doors.find((x) => x.id === id);
     if (door) Object.assign(door, patch);
   }),
+  moveDoor: (id, x, y) => {
+    // 拖拽过程不入历史栈，与桌子拖动一致
+    set((s) => {
+      const draft: ProjectData = JSON.parse(JSON.stringify(s.project));
+      const door = currentPlan(draft).doors.find((x) => x.id === id);
+      if (door) { door.x = x; door.y = y; }
+      return { project: draft };
+    });
+  },
+  resizeDoor: (id, width) => get().commit((d) => {
+    const door = currentPlan(d).doors.find((x) => x.id === id);
+    if (door) door.width = Math.max(24, Math.min(400, width));
+  }),
+  setTableColor: (id, color) => get().commit((d) => {
+    const t = currentPlan(d).tables.find((x) => x.id === id);
+    if (t) t.color = color;
+  }),
+  setCanvasColor: (color) => get().commit((d) => {
+    currentPlan(d).backgroundColor = color;
+  }),
   deleteDoor: (id) => get().commit((d) => {
     const p = currentPlan(d);
     p.doors = p.doors.filter((x) => x.id !== id);
@@ -359,14 +406,14 @@ export const useStore = create<State & Actions>((set, get) => ({
     const plan = currentPlan(project);
     if (plan.scene === scene) return;
     const shape: TableShape = sceneToShape(scene);
-    const size = shapeSize(shape);
     get().commit((d) => {
       const p = currentPlan(d);
       p.scene = scene;
       p.tables = p.tables.map((t) => {
-        // 保留原有人数与就座人员顺序，重建座位几何
+        // 保留原有人数与就座人员顺序，按人数重建合适桌径与座位
         const oldPersonIds = t.seats.map((s) => s.personId);
         const count = t.seats.length || (scene === 'auditorium' ? 24 : 8);
+        const size = autoTableSize(shape, count);
         const updated: TableItem = {
           ...t, shape, w: size.w, h: size.h, rotation: 0,
           seats: makeSeats(shape, size.w, size.h, count),
@@ -384,16 +431,34 @@ export const useStore = create<State & Actions>((set, get) => ({
       d.people = people.map((person) => ({ ...person, id: uid() }));
       if (!p.doors.length) p.doors = [{ id: uid(), x: d.canvas.w / 2, y: d.canvas.h - 40, side: 'bottom', kind: 'double', label: '入口' }];
       const shape: TableShape = sceneToShape(p.scene);
-      const size = shapeSize(shape);
-      const cellW = shape === 'round' ? 320 : 360;
-      const cellH = shape === 'round' ? 320 : 240;
-      const startX = 260;
-      const startY = 220;
+
+      // 每桌按自身人数自适应桌径，并据此排布网格（避免大小不一的桌子重叠）
+      const counts = roster.tables.map((rt) => Math.max(rt.declaredCount || rt.people.length, rt.people.length, 2));
+      const sizes = counts.map((c) => autoTableSize(shape, c));
+      const maxW = Math.max(...sizes.map((s) => s.w));
+      const maxH = Math.max(...sizes.map((s) => s.h));
+      // 每桌占用格：桌宽 + 名牌外扩 + 桌间过道
+      const cellW = maxW + SEAT_OFFSET * 2 + 110;
+      const cellH = maxH + SEAT_OFFSET * 2 + 120;
+      // 起点让最大桌的外沿（含名牌）与画布边缘留出边距，保证不会被裁切
+      const EDGE = 70;
+      const startX = maxW / 2 + SEAT_OFFSET + EDGE;
+      const startY = maxH / 2 + SEAT_OFFSET + EDGE;
+      const n = roster.tables.length;
+      // 目标列数：桌少时并排，最多 3 列（避免纵向过长），画布不够宽则自动扩宽
+      const perRow = Math.min(n, 3);
+      const rows = Math.ceil(n / perRow);
+      const needW = Math.round(startX * 2 + (perRow - 1) * cellW);
+      const needH = Math.round(startY * 2 + (rows - 1) * cellH);
+      // 导入为全量替换，画布尺寸按新内容重置
+      d.canvas.w = needW;
+      d.canvas.h = needH;
 
       const newTables: TableItem[] = roster.tables.map((rt, ti) => {
-        const count = Math.max(rt.declaredCount || rt.people.length, rt.people.length, 2);
-        const col = ti % 4;
-        const row = Math.floor(ti / 4);
+        const count = counts[ti];
+        const size = sizes[ti];
+        const col = ti % perRow;
+        const row = Math.floor(ti / perRow);
         const table: TableItem = {
           id: uid(), name: rt.name, shape,
           x: startX + col * cellW, y: startY + row * cellH,

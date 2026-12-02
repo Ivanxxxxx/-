@@ -18,22 +18,62 @@ export function sceneToShape(scene: SceneType): TableShape {
   return scene === 'auditorium' ? 'theater' : scene === 'round' ? 'round' : 'rect';
 }
 
-/** 桌型默认尺寸 */
+/** 桌型默认尺寸（不含人数自适应） */
 export function shapeSize(shape: TableShape): { w: number; h: number } {
   return shape === 'round' ? { w: 150, h: 150 } : shape === 'theater' ? { w: 320, h: 200 } : { w: 260, h: 110 };
+}
+
+/**
+ * 名牌占用的弧长（px）。
+ * 名牌最宽 92，间距取 96 保证相邻名牌永不重叠；
+ * 导出截图按 DOM 实际尺寸 ×2 渲染，与屏幕缩放无关，因此桌径做大后导出依然清晰。
+ */
+const SEAT_ARC = 96;
+/** 名牌相对桌边外扩距离 */
+export const SEAT_OFFSET = 30;
+
+/**
+ * 按人数计算合适桌径：
+ * - 圆桌：圆周需容纳 n 个名牌 → 桌径 ≈ (n × SEAT_ARC) / π，再加上名牌外扩占用
+ * - 长桌/会议桌：两侧对坐，每侧 ceil(n/2) 人，桌长按每侧人数 × 座位宽
+ * - 大会堂：按每行最多 12 人排布，行数决定高度
+ * 结果保证不小于主题默认尺寸，也不超过画布可用上限。
+ */
+export function autoTableSize(shape: TableShape, count: number): { w: number; h: number } {
+  const n = Math.max(1, count);
+  if (shape === 'round') {
+    // 周长容纳所有名牌，名牌中心圆半径 = 桌半径 + SEAT_OFFSET
+    const badgeRadius = (n * SEAT_ARC) / (Math.PI * 2);
+    const tableRadius = badgeRadius - SEAT_OFFSET;
+    const d = Math.max(150, Math.round(tableRadius * 2));
+    return { w: d, h: d };
+  }
+  if (shape === 'theater') {
+    const perRow = Math.min(12, n);
+    const rows = Math.ceil(n / 12);
+    // 每行座位间距 + 两侧边距
+    const w = Math.max(320, perRow * SEAT_ARC + 40);
+    const h = Math.max(200, rows * 78 + 40);
+    return { w, h };
+  }
+  // 长桌 / 会议桌：上下两侧对坐，每侧 ceil(n/2)
+  const perSide = Math.ceil(n / 2);
+  const w = Math.max(260, perSide * SEAT_ARC + 40);
+  const h = Math.max(110, 120);
+  return { w, h };
 }
 
 /** 生成座位布局（相对桌子中心的本地坐标） */
 export function makeSeats(shape: TableShape, w: number, h: number, count: number): Seat[] {
   const seats: Seat[] = [];
   if (shape === 'round') {
-    const rx = w / 2 + 30;
-    const ry = h / 2 + 30;
+    // 名牌中心圆半径随桌径外扩，保证每人间距 ≥ SEAT_ARC
+    const badgeR = Math.max(w / 2 + SEAT_OFFSET, (count * SEAT_ARC) / (Math.PI * 2));
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
       seats.push({
         id: uid(), index: i,
-        ax: Math.cos(angle) * rx, ay: Math.sin(angle) * ry,
+        ax: Math.cos(angle) * badgeR, ay: Math.sin(angle) * badgeR,
         role: 'guest', etiquette: '', personId: null,
       });
     }
@@ -42,20 +82,22 @@ export function makeSeats(shape: TableShape, w: number, h: number, count: number
     const perRow = Math.ceil(count / rows);
     let n = 0;
     for (let r = 0; r < rows && n < count; r++) {
-      const y = -h / 2 + 28 + (r * (h - 56)) / Math.max(1, rows - 1);
+      const y = -h / 2 + 34 + (r * (h - 68)) / Math.max(1, rows - 1);
       for (let c = 0; c < perRow && n < count; c++) {
-        const x = -w / 2 + 30 + (c * (w - 60)) / Math.max(1, perRow - 1);
+        // 每行居中排布，间距按可用宽度均分（不足时退化为最小间距，靠桌变宽解决）
+        const x = perRow === 1 ? 0 : -w / 2 + 34 + (c * (w - 68)) / (perRow - 1);
         seats.push({ id: uid(), index: n++, ax: x, ay: y, role: 'guest', etiquette: '', personId: null });
       }
     }
   } else {
-    // 长桌 / 会议桌：两侧对坐
-    const sideCount = Math.ceil(count / 2);
+    // 长桌 / 会议桌：上下两侧对坐（座位沿桌长方向排开，名牌放桌外）
+    const perSide = Math.ceil(count / 2);
     let n = 0;
-    for (let i = 0; i < sideCount && n < count; i++) {
-      const y = -h / 2 + 26 + (i * (h - 52)) / Math.max(1, sideCount - 1);
-      seats.push({ id: uid(), index: n++, ax: -w / 2 - 24, ay: y, role: 'guest', etiquette: '', personId: null });
-      if (n < count) seats.push({ id: uid(), index: n++, ax: w / 2 + 24, ay: y, role: 'guest', etiquette: '', personId: null });
+    for (let i = 0; i < perSide && n < count; i++) {
+      const x = perSide === 1 ? 0 : -w / 2 + 34 + (i * (w - 68)) / (perSide - 1);
+      // 上侧
+      seats.push({ id: uid(), index: n++, ax: x, ay: -h / 2 - 28, role: 'guest', etiquette: '', personId: null });
+      if (n < count) seats.push({ id: uid(), index: n++, ax: x, ay: h / 2 + 28, role: 'guest', etiquette: '', personId: null });
     }
   }
   return seats;
@@ -64,10 +106,7 @@ export function makeSeats(shape: TableShape, w: number, h: number, count: number
 export function createTable(
   scene: TableShape, x: number, y: number, name: string, seats: number, w?: number, h?: number,
 ): TableItem {
-  const size =
-    scene === 'round' ? { w: w ?? 150, h: h ?? 150 }
-      : scene === 'theater' ? { w: w ?? 320, h: h ?? 200 }
-        : { w: w ?? 260, h: h ?? 110 };
+  const size = w && h ? { w, h } : autoTableSize(scene, seats);
   return {
     id: uid(), name, shape: scene, x, y, w: size.w, h: size.h,
     rotation: 0, seats: makeSeats(scene, size.w, size.h, seats),
@@ -137,18 +176,21 @@ export function seatWorldPosition(table: TableItem, seat: Seat) {
   };
 }
 
-/** 批量生成桌子，自动网格排布 */
+/** 批量生成桌子，自动网格排布（按自适应尺寸计算间距，避免重叠） */
 export function generateTables(
   shape: TableShape, count: number, startX: number, startY: number, seatsPerTable: number,
 ): TableItem[] {
   const tables: TableItem[] = [];
-  const gap = shape === 'round' ? 150 : shape === 'theater' ? 120 : 110;
-  const sample = createTable(shape, 0, 0, '', seatsPerTable);
-  const cellW = sample.w + gap;
-  const cellH = sample.h + gap;
+  const size = autoTableSize(shape, seatsPerTable);
+  // 名牌外扩占位 + 桌与桌之间的可视间距
+  const gapX = shape === 'round' ? SEAT_OFFSET * 2 + 90 : 110;
+  const gapY = shape === 'round' ? SEAT_OFFSET * 2 + 90 : 100;
+  const cellW = size.w + gapX;
+  const cellH = size.h + gapY;
+  const perRow = 4;
   for (let i = 0; i < count; i++) {
-    const col = i % 4;
-    const row = Math.floor(i / 4);
+    const col = i % perRow;
+    const row = Math.floor(i / perRow);
     tables.push(createTable(shape, startX + col * cellW, startY + row * cellH, `第 ${i + 1} 桌`, seatsPerTable));
   }
   return tables;

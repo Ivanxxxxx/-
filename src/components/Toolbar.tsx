@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import {
   Camera, ChevronDown, Copy, DoorOpen, FileJson, Grid2X2, ImagePlus, LayoutGrid,
-  Plus, Redo2, Sparkles, Trash2, Undo2, Upload, ClipboardList, Hash,
+  Palette, Plus, Redo2, Sparkles, Trash2, Undo2, Upload, ClipboardList, Hash,
 } from 'lucide-react';
 import type { DoorKind, SceneType } from '../types';
-import { DOOR_KIND_LABEL, SCENE_LABEL } from '../types';
+import { CANVAS_COLORS, DOOR_KIND_LABEL, SCENE_LABEL, THEME } from '../types';
 import { useStore } from '../store';
 import { captureCanvas, exportProject } from '../lib/export';
 
@@ -22,9 +22,10 @@ export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBat
   const {
     project, past, future, undo, redo, addTable, setProjectName, loadSample,
     switchPlan, duplicatePlan, deletePlan, renamePlan, autoSeat, applyDoorRoles, clearAllSeats, clearAllTables, changeScene, notify,
-    doorKind, setDoorKind,
+    doorKind, setDoorKind, setCanvasColor,
   } = useStore();
   const [planMenu, setPlanMenu] = useState(false);
+  const [colorMenu, setColorMenu] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const plan = project.plans.find((p) => p.id === project.activePlanId)!;
@@ -150,6 +151,30 @@ export default function Toolbar({ captureRef, placingDoor, setPlacingDoor, onBat
           <button type="button" className={`rounded px-1.5 py-0.5 text-[11px] ${placingDoor ? 'bg-accent text-white' : 'text-stone-600 hover:bg-stone-100'}`} onClick={() => setPlacingDoor(!placingDoor)}>放置</button>
         </div>
         <button type="button" className="btn btn-ghost py-1 text-xs" onClick={applyDoorRoles} title="按当前主位重新生成 1、2、3… 号位"><Hash size={13} /> 重排位次</button>
+        <div className="relative">
+          <button type="button" className="btn btn-ghost py-1 text-xs" onClick={() => setColorMenu((v) => !v)} title="画布背景色"><Palette size={13} /> 背景色</button>
+          {colorMenu && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setColorMenu(false)} />
+              <div className="absolute left-0 top-full z-50 mt-1 w-52 rounded-xl border border-stone-200 bg-white p-2 shadow-xl">
+                <div className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-stone-400">画布背景</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {CANVAS_COLORS.map((c) => (
+                    <button
+                      key={c.value}
+                      type="button"
+                      title={c.name}
+                      onClick={() => { setCanvasColor(c.value === THEME.canvasBg ? undefined : c.value); setColorMenu(false); }}
+                      className={`h-7 w-7 rounded-lg border ${(plan.backgroundColor ?? THEME.canvasBg) === c.value ? 'ring-2 ring-accent ring-offset-1' : 'border-stone-300'}`}
+                      style={{ background: c.value }}
+                    />
+                  ))}
+                </div>
+                <div className="mt-2 border-t border-stone-100 pt-2 text-[10px] text-stone-400">选中桌子后可单独设置桌子颜色</div>
+              </div>
+            </>
+          )}
+        </div>
         <div className="mx-2 h-5 w-px bg-stone-200" />
         <button type="button" className="btn py-1 text-xs font-medium text-accent" onClick={autoSeat}><Sparkles size={13} /> 按职务一键排位</button>
         <button type="button" className="btn btn-ghost py-1 text-xs" onClick={clearAllSeats}>清空座位</button>

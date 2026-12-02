@@ -44,10 +44,9 @@ button { font-family: inherit; }
 ::-webkit-scrollbar-thumb { background: #d6d3d1; border-radius: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-/* 画布网格 */
+/* 画布网格：只画点阵，底色由行内 style 控制（支持自定义背景色） */
 .canvas-grid {
-  background-color: #faf9f5;
-  background-image: radial-gradient(#d6d3d1 1px, transparent 1px);
+  background-image: radial-gradient(rgba(120, 113, 108, 0.22) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
