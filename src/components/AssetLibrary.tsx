@@ -253,18 +253,18 @@ export default function AssetLibrary({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <aside className="z-20 flex w-[330px] shrink-0 flex-col border-l border-stone-200 bg-white">
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-stone-200 px-4">
+    <aside className="z-20 flex w-[336px] shrink-0 flex-col border-l border-line bg-surface">
+      <div className="flex h-[52px] shrink-0 items-center justify-between border-b border-line px-3.5">
         <div>
-          <div className="text-sm font-semibold leading-tight text-stone-900">素材库</div>
-          <div className="text-[10px] text-stone-400">桌椅 / 舞台 / 区域 / 装饰 · 点击即放入画布</div>
+          <div className="text-[13px] font-semibold tracking-tight text-ink">素材库</div>
+          <div className="mt-[2px] text-[10px] text-ink-mute">桌椅 / 舞台 / 区域 / 装饰 · 点击放入画布</div>
         </div>
-        <button type="button" className="btn btn-ghost p-1" onClick={onClose} title="关闭素材库"><X size={16} /></button>
+        <button type="button" className="btn-icon" onClick={onClose} title="关闭素材库"><X size={15} /></button>
       </div>
 
       <div className="px-3 pt-3">
         <div className="relative">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400" />
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-mute" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -274,18 +274,17 @@ export default function AssetLibrary({ onClose }: { onClose: () => void }) {
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1 px-3 py-2">
+      <div className="seg mx-3 my-2 flex">
         {(Object.keys(CAT_LABEL) as Cat[]).map((c) => (
           <button
             key={c}
             type="button"
+            data-on={cat === c && !q}
+            className="flex-1 px-1"
             onClick={() => { setCat(c); setQ(''); }}
-            className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
-              cat === c && !q ? 'bg-stone-800 text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
-            }`}
           >
             {CAT_LABEL[c]}
-            {c === 'mine' && saved.length > 0 && <span className="ml-1 text-[10px] opacity-70">{saved.length}</span>}
+            {c === 'mine' && saved.length > 0 && <span className="ml-0.5 text-[9px] opacity-60">{saved.length}</span>}
           </button>
         ))}
       </div>
@@ -293,27 +292,27 @@ export default function AssetLibrary({ onClose }: { onClose: () => void }) {
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         {cat === 'mine' && !q && (
           <div className="mb-2">
-            <button type="button" className="btn w-full border-dashed py-2 text-xs" onClick={() => fileRef.current?.click()}>
-              <Upload size={13} /> 上传桌椅舞台图片
+            <button type="button" className="btn w-full border-dashed" onClick={() => fileRef.current?.click()}>
+              <Upload size={13} /> 上传桌椅 / 舞台图片
             </button>
-            <p className="mt-1.5 text-[10px] leading-relaxed text-stone-400">
+            <p className="mt-1.5 text-[10px] leading-relaxed text-ink-mute">
               支持 PNG 透明底家具图 / 场地平面图，上传后自动压缩并长期保存在本机，可反复取用。
             </p>
           </div>
         )}
 
         {cat === 'table' && (
-          <p className="mb-2 rounded-lg bg-stone-50 px-2.5 py-2 text-[10px] leading-relaxed text-stone-500">
+          <p className="mb-2 rounded-[9px] border border-line bg-surface-2 px-2.5 py-2 text-[10px] leading-relaxed text-ink-mute">
             场景里已有桌子？再点素材会在画布中央新增一张，可拖动摆放。长桌宴主位在桌首，两侧宾客右手 2 号、左手 3 号交替。
           </p>
         )}
         {cat === 'stage' && (
-          <p className="mb-2 rounded-lg bg-stone-50 px-2.5 py-2 text-[10px] leading-relaxed text-stone-500">
+          <p className="mb-2 rounded-[9px] border border-line bg-surface-2 px-2.5 py-2 text-[10px] leading-relaxed text-ink-mute">
             主席台座位：1 号位居中，2 号位在其右手侧，依次向外；舞台上的座位也算入「台上」人数。
           </p>
         )}
         {cat === 'zone' && (
-          <p className="mb-2 rounded-lg bg-stone-50 px-2.5 py-2 text-[10px] leading-relaxed text-stone-500">
+          <p className="mb-2 rounded-[9px] border border-line bg-surface-2 px-2.5 py-2 text-[10px] leading-relaxed text-ink-mute">
             区域块可拖动、右下角缩放，双击标签改名，选中后可换色。适合大会堂分区、媒体区、签到区。
           </p>
         )}
@@ -324,15 +323,16 @@ export default function AssetLibrary({ onClose }: { onClose: () => void }) {
               key={asset.key}
               type="button"
               onClick={() => place(asset)}
-              className="group flex flex-col items-center rounded-xl border border-stone-200 bg-white p-2 text-center transition hover:border-accent hover:bg-[#fdf8f5]"
+              className="group flex flex-col items-center rounded-[11px] border border-line bg-surface p-2 text-center transition-all duration-150 hover:-translate-y-[1px] hover:border-accent/50 hover:bg-accent-soft/30"
+              style={{ boxShadow: 'var(--shadow-sm)' }}
               title={`点击添加：${asset.name}`}
             >
               <div className="flex h-12 w-full items-center justify-center">
                 <AssetThumb asset={asset} />
               </div>
-              <div className="mt-1.5 line-clamp-2 text-[11px] font-medium leading-tight text-stone-700">{asset.name}</div>
-              <div className="text-[9px] text-stone-400">
-                {asset.cat === 'zone' ? '区域' : asset.shape === 'stage' ? '上台排位' : asset.shape ? `${asset.seats ?? ''} 座` : '装饰'}
+              <div className="mt-1.5 line-clamp-2 text-[11px] font-medium leading-tight text-ink-soft group-hover:text-ink">{asset.name}</div>
+              <div className="text-[9px] text-ink-mute">
+                {asset.cat === 'zone' ? '区域' : asset.shape === 'stage' ? '台上排位' : asset.shape ? `${asset.seats ?? ''} 座` : '装饰'}
               </div>
             </button>
           ))}
@@ -342,20 +342,20 @@ export default function AssetLibrary({ onClose }: { onClose: () => void }) {
               <button
                 type="button"
                 onClick={() => placeSaved(item)}
-                className="flex w-full flex-col items-center rounded-xl border border-stone-200 bg-white p-2 text-center transition hover:border-accent hover:bg-[#fdf8f5]"
+                className="flex w-full flex-col items-center rounded-[11px] border border-line bg-surface p-2 text-center transition-all hover:-translate-y-[1px] hover:border-accent/50 hover:bg-accent-soft/30"
                 title={`点击添加：${item.name}`}
               >
                 <div className="flex h-12 w-full items-center justify-center">
                   <img src={item.dataUrl} alt={item.name} className="max-h-12 max-w-full object-contain" />
                 </div>
-                <div className="mt-1.5 line-clamp-2 text-[11px] font-medium leading-tight text-stone-700">{item.name}</div>
-                <div className="text-[9px] text-stone-400">自定义图片</div>
+                <div className="mt-1.5 line-clamp-2 text-[11px] font-medium leading-tight text-ink-soft">{item.name}</div>
+                <div className="text-[9px] text-ink-mute">自定义图片</div>
               </button>
               <button
                 type="button"
                 title="从素材库删除"
                 onClick={() => setSaved((prev) => prev.filter((x) => x.id !== item.id))}
-                className="absolute right-0.5 top-0.5 hidden h-5 w-5 items-center justify-center rounded-full bg-white/90 text-stone-400 shadow ring-1 ring-stone-200 hover:text-red-500 group-hover:flex"
+                className="absolute right-0.5 top-0.5 hidden h-5 w-5 items-center justify-center rounded-full bg-white/90 text-ink-mute shadow ring-1 ring-line hover:text-red-500 group-hover:flex"
               >
                 <Trash2 size={10} />
               </button>
@@ -364,15 +364,15 @@ export default function AssetLibrary({ onClose }: { onClose: () => void }) {
         </div>
 
         {cat === 'mine' && !q && saved.length === 0 && (
-          <p className="mt-3 text-center text-[11px] text-stone-400">还没有上传过素材</p>
+          <p className="mt-3 text-center text-[11px] text-ink-mute">还没有上传过素材</p>
         )}
         {q && list.length === 0 && mineShown.length === 0 && (
-          <p className="mt-6 text-center text-[11px] text-stone-400">没有找到「{q}」相关素材</p>
+          <p className="mt-6 text-center text-[11px] text-ink-mute">没有找到「{q}」相关素材</p>
         )}
       </div>
 
-      <div className="border-t border-stone-100 px-3 py-2 text-[10px] leading-relaxed text-stone-400">
-        共 {ASSETS.length + saved.length} 件素材 · 点击放入画布后，可拖动位置、右下角缩放、删除键移除
+      <div className="border-t border-line px-3.5 py-2 text-[10px] leading-relaxed text-ink-mute">
+        共 {ASSETS.length + saved.length} 件素材 · 放入后可拖动、右下角缩放、Delete 删除
       </div>
       <input ref={fileRef} type="file" accept="image/*" className="hidden"
         onChange={(e) => { handleUpload(e.target.files?.[0]); e.target.value = ''; }} />

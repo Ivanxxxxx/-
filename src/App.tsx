@@ -76,7 +76,7 @@ export default function App() {
   const dragged = project.people.find((p) => p.id === draggingPerson);
 
   return (
-    <div className="flex h-[100dvh] min-h-[100dvh] flex-col overflow-hidden bg-paper text-ink">
+    <div className="app-shell flex flex-col overflow-hidden bg-paper text-ink">
       <Toolbar
         captureRef={captureRef}
         placingDoor={placingDoor}
@@ -101,9 +101,9 @@ export default function App() {
         </div>
         <DragOverlay dropAnimation={null}>
           {dragged && (
-            <div className="pointer-events-none cursor-grabbing rounded-lg border border-accent bg-white px-3 py-1.5 text-xs font-semibold text-stone-800 shadow-xl">
+            <div className="pointer-events-none cursor-grabbing rounded-lg border border-accent bg-white px-3 py-1.5 text-xs font-semibold text-ink shadow-xl">
               {dragged.name}
-              <div className="text-[10px] font-normal text-stone-500">{dragged.title}</div>
+              <div className="text-[10px] font-normal text-ink-soft">{dragged.title}</div>
             </div>
           )}
         </DragOverlay>
@@ -116,9 +116,9 @@ export default function App() {
       {modal === 'roster' && <RosterImportModal onClose={() => setModal(null)} />}
 
       {toast && (
-        <div className="fixed bottom-6 left-1/2 z-[200] flex -translate-x-1/2 items-center gap-2 rounded-full bg-stone-800 px-4 py-2 text-xs text-white shadow-xl">
-          <Info size={13} /> {toast}
-          <button type="button" onClick={clearToast} className="ml-1 text-white/50 hover:text-white"><X size={12} /></button>
+        <div className="pop-in fixed bottom-[96px] left-1/2 z-[200] flex -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-3.5 py-[7px] text-[11.5px] font-medium text-white/95 shadow-pop">
+          <Info size={12} className="text-white/60" /> {toast}
+          <button type="button" onClick={clearToast} className="ml-1 text-white/40 transition hover:text-white"><X size={11} /></button>
         </div>
       )}
     </div>

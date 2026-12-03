@@ -2,6 +2,8 @@ import html2canvas from 'html2canvas';
 import * as XLSX from 'xlsx';
 import type { Person, Plan, ProjectData } from '../types';
 import { parseRosterText, readDocxText, toPeople } from './rosterImport';
+import { boundsSize, planBounds } from './bounds';
+import { useStore } from '../store';
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -14,27 +16,46 @@ function downloadBlob(blob: Blob, filename: string) {
 
 /**
  * 导出座位表图片。
- * 直接把画布节点克隆到页面顶层再截图：原节点处在 overflow:hidden 的容器里且带缩放，
- * html2canvas 会按可视区裁切；克隆出去后能得到完整、1:1 的整幅画布。
+ * 1. 按「内容包围盒」计算导出区域 —— 桌子拖到画布外也一定入镜，不会截不到；
+ * 2. 克隆到页面顶层再截图，避免 overflow:hidden 容器按可视区裁切、缩放导致错位；
+ * 3. 2 倍超采样，保证文字清晰。
  */
-export async function captureCanvas(node: HTMLElement, name: string) {
-  const w = Math.round(node.offsetWidth || node.scrollWidth);
-  const h = Math.round(node.offsetHeight || node.scrollHeight);
+export async function captureCanvas(node: HTMLElement, name: string): Promise<{ w: number; h: number; pixelW: number; pixelH: number }> {
+  const st = useStore.getState();
+  const plan = st.project.plans.find((p) => p.id === st.project.activePlanId);
+  const canvas = st.project.canvas;
+  const b = plan ? planBounds(plan, canvas, { pad: 48 }) : { minX: 0, minY: 0, maxX: canvas.w, maxY: canvas.h };
+  const { w, h } = boundsSize(b);
+
+  const canvasBg = getComputedStyle(node).backgroundColor;
+  const cs = getComputedStyle(node);
+  const bgImage = cs.backgroundImage;
 
   const stage = document.createElement('div');
   stage.setAttribute('data-export-stage', '');
   stage.style.cssText = [
-    'position:fixed', 'left:0', 'top:0', 'z-index:-1', 'opacity:1',
-    'width:' + w + 'px', 'height:' + h + 'px', 'overflow:visible',
-    'pointer-events:none', 'background:transparent',
+    'position:fixed', 'left:0', 'top:0', 'z-index:-1',
+    `width:${w}px`, `height:${h}px`, 'overflow:hidden',
+    'pointer-events:none', `background-color:${canvasBg}`,
   ].join(';');
 
+  // 网格由 stage 统一绘制（画布外的区域也连续），克隆层只保留内容
+  if (bgImage && bgImage !== 'none') {
+    stage.style.backgroundImage = bgImage;
+    stage.style.backgroundSize = cs.backgroundSize;
+    stage.style.backgroundRepeat = cs.backgroundRepeat;
+    stage.style.backgroundPosition = `${-b.minX}px ${-b.minY}px`;
+  }
+
   const clone = node.cloneNode(true) as HTMLElement;
+  clone.style.position = 'absolute';
   clone.style.transform = 'none';
-  clone.style.left = '0px';
-  clone.style.top = '0px';
-  clone.style.width = w + 'px';
-  clone.style.height = h + 'px';
+  clone.style.left = `${-b.minX}px`;
+  clone.style.top = `${-b.minY}px`;
+  clone.style.width = `${canvas.w}px`;
+  clone.style.height = `${canvas.h}px`;
+  clone.style.background = 'transparent';
+  clone.style.backgroundImage = 'none';
   stage.appendChild(clone);
   document.body.appendChild(stage);
 
@@ -48,10 +69,13 @@ export async function captureCanvas(node: HTMLElement, name: string) {
     el.style.transition = 'none';
   });
 
+  // 2 倍超采样；超大画布降到 1.5 倍，避免超出浏览器 canvas 尺寸上限
+  const scale = w * 2 > 6000 || h * 2 > 6000 ? 1.5 : 2;
+
   try {
     const base = {
-      backgroundColor: null as null,
-      scale: 2,
+      backgroundColor: canvasBg || '#ffffff',
+      scale,
       useCORS: true,
       logging: false,
       width: w,
@@ -59,17 +83,19 @@ export async function captureCanvas(node: HTMLElement, name: string) {
       windowWidth: Math.max(w, window.innerWidth),
       windowHeight: Math.max(h, window.innerHeight),
     };
-    // 优先用浏览器自带的 foreignObject 渲染（排版最忠实），失败时回退到 html2canvas 的 canvas 渲染
-    let canvas = await html2canvas(clone, { ...base, foreignObjectRendering: true });
-    if (isBlank(canvas)) {
-      canvas = await html2canvas(clone, base);
-    }
+    // 优先用浏览器自带的 foreignObject 渲染（排版最忠实），失败时回退到 canvas 渲染
+    let out = await html2canvas(stage, { ...base, foreignObjectRendering: true });
+    if (isBlank(out)) out = await html2canvas(stage, base);
+    if (isBlank(out)) out = await html2canvas(stage, { ...base, foreignObjectRendering: false, scale: 1.5 });
+    const pixelW = out.width;
+    const pixelH = out.height;
     await new Promise<void>((resolve) => {
-      canvas.toBlob((blob) => {
+      out.toBlob((blob) => {
         if (blob) downloadBlob(blob, name + '-座位表.png');
         resolve();
       }, 'image/png');
     });
+    return { w, h, pixelW, pixelH };
   } finally {
     stage.remove();
   }

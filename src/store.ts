@@ -160,6 +160,7 @@ interface Actions {
   unassignPerson: (personId: string) => void;
   autoSeat: () => void;
   clearAllSeats: () => void;
+  clearZonesAndDecors: () => void;
 }
 
 const currentPlan = (d: ProjectData): Plan => {
@@ -739,6 +740,17 @@ export const useStore = create<State & Actions>((set, get) => ({
   clearAllSeats: () => get().commit((d) => {
     currentPlan(d).tables.forEach((t) => t.seats.forEach((s) => { s.personId = null; }));
   }),
+  clearZonesAndDecors: () => {
+    const plan = currentPlan(get().project);
+    const n = (plan.zones?.length ?? 0) + (plan.decors?.length ?? 0);
+    if (!n) return get().notify('当前没有分区或素材');
+    get().commit((d) => {
+      const p = currentPlan(d);
+      p.zones = [];
+      p.decors = [];
+    });
+    get().notify(`已清除 ${n} 个分区/素材`);
+  },
 }));
 
 export function seatedPersonIds(project: ProjectData): Set<string> {

@@ -6,61 +6,146 @@
 
 :root {
   font-family: 'Outfit', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  color: #1a1a19;
-  background: #faf9f5;
+  color: #1f1c18;
+  background: #f6f4ee;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+
+  /* 设计令牌 */
+  --paper: #f6f4ee;
+  --surface: #ffffff;
+  --surface-2: #fbfaf6;
+  --line: #e8e3d9;
+  --line-strong: #d7d0c2;
+  --ink: #1f1c18;
+  --ink-2: #575146;
+  --ink-3: #918a7e;
+  --accent: #c2623f;
+  --accent-soft: #f8ece6;
+  --moss: #6f7f5c;
+  --shadow-sm: 0 1px 2px rgba(31, 28, 24, 0.06);
+  --shadow-md: 0 2px 6px rgba(31, 28, 24, 0.07), 0 1px 2px rgba(31, 28, 24, 0.05);
+  --shadow-lg: 0 12px 32px rgba(31, 28, 24, 0.14), 0 2px 8px rgba(31, 28, 24, 0.06);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100dvh; }
+body { margin: 0; min-height: 100vh; }
 button { font-family: inherit; }
 
+/*
+ * 应用外壳高度：国产系统 / 老版内核（Chromium < 108）不认识 dvh，
+ * 直接写 100dvh 会让高度失效 → 画布塌成 0 高，表现为「看不到桌子」。
+ * 因此先用 vh 兜底，支持 dvh 时才升级。
+ */
+.app-shell { height: 100vh; }
+@supports (height: 100dvh) {
+  .app-shell { height: 100dvh; }
+}
+
 @layer components {
+  /* 按钮：统一 30px 高度，紧凑但不拥挤 */
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-medium text-stone-700 transition-all hover:border-stone-300 hover:bg-stone-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40;
+    @apply inline-flex h-[30px] items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border border-line bg-surface px-2.5 text-[12px] font-medium text-ink-soft transition-all duration-150;
+    box-shadow: var(--shadow-sm);
   }
+  .btn:hover { @apply border-line-strong bg-surface-2 text-ink; }
+  .btn:active { transform: scale(0.97); }
+  .btn:disabled { @apply cursor-not-allowed opacity-40; box-shadow: none; }
+
   .btn-primary {
-    @apply border-accent bg-accent text-white hover:border-[#c46345] hover:bg-[#c46345];
+    @apply border-accent bg-accent text-white;
+    box-shadow: 0 1px 2px rgba(194, 98, 63, 0.32);
   }
+  .btn-primary:hover { @apply border-[#ad5636] bg-[#ad5636] text-white; }
+
   .btn-ghost {
-    @apply border-transparent bg-transparent hover:bg-stone-100;
+    @apply border-transparent bg-transparent text-ink-soft;
+    box-shadow: none;
   }
+  .btn-ghost:hover { @apply border-transparent bg-[#efece4] text-ink; }
+
+  /* 图标按钮 */
+  .btn-icon {
+    @apply inline-flex h-[30px] w-[30px] items-center justify-center rounded-[9px] border border-transparent text-ink-soft transition-all duration-150;
+  }
+  .btn-icon:hover { @apply bg-[#efece4] text-ink; }
+  .btn-icon:active { transform: scale(0.94); }
+  .btn-icon:disabled { @apply cursor-not-allowed opacity-30; }
+  .btn-icon:disabled:hover { @apply bg-transparent; }
+
   .input {
-    @apply w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm text-stone-800 outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15;
+    @apply h-8 w-full rounded-[9px] border border-line bg-surface px-2.5 text-[12px] text-ink outline-none transition;
   }
+  .input::placeholder { @apply text-ink-mute; }
+  .input:focus { @apply border-accent; box-shadow: 0 0 0 3px rgba(194, 98, 63, 0.12); }
+
   .label {
-    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-500;
+    @apply mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-mute;
   }
-  .panel {
-    @apply border border-stone-200/80 bg-white;
-  }
+
   .chip {
-    @apply inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600;
+    @apply inline-flex items-center gap-1 rounded-full bg-[#f1eee6] px-1.5 py-[1px] text-[10px] font-medium text-ink-soft;
   }
+
+  /* 分段控件 */
+  .seg {
+    @apply inline-flex items-center gap-0.5 rounded-[10px] bg-[#efece4] p-[3px];
+  }
+  .seg > button {
+    @apply rounded-[7px] px-2.5 py-1 text-[11px] font-medium text-ink-soft transition-all duration-150;
+  }
+  .seg > button:hover { @apply text-ink; }
+  .seg > button[data-on='true'] {
+    @apply bg-surface text-ink;
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* 玻璃浮层 */
+  .dock {
+    @apply flex items-center gap-1 rounded-[13px] border border-line px-1.5 py-1;
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: var(--shadow-lg);
+    backdrop-filter: blur(12px) saturate(1.2);
+  }
+
+  .stat {
+    @apply inline-flex items-center gap-1 text-[11px] text-ink-soft;
+  }
+  .stat b { @apply font-semibold text-ink; }
 }
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: #d6d3d1; border-radius: 8px; }
+::-webkit-scrollbar-thumb { background: #d9d3c6; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: #c6bfaf; background-clip: content-box; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-/* 画布网格：只画点阵，底色由行内 style 控制（支持自定义背景色） */
-.canvas-grid {
-  background-image: radial-gradient(rgba(120, 113, 108, 0.22) 1px, transparent 1px);
-  background-size: 24px 24px;
-}
+/* 工具条横向滚动时不显示滚动条 */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* 画布网格由行内样式控制颜色（跟随背景主题），这里只保留兼容类 */
+.canvas-grid { background-size: 24px 24px; }
 
 /* 桌子阴影 */
 .table-shadow { filter: drop-shadow(0 3px 8px rgba(28, 25, 23, 0.1)); }
 
 /* 名牌悬浮卡 */
 .seat-tooltip {
-  animation: tooltipIn 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: tooltipIn 140ms var(--ease);
 }
 @keyframes tooltipIn {
   from { opacity: 0; transform: translateY(4px) scale(0.97); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
+
+/* 浮层进场 */
+@keyframes popIn {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.pop-in { animation: popIn 160ms var(--ease); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
