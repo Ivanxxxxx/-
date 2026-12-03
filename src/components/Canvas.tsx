@@ -852,24 +852,49 @@ export default function Canvas({ captureRef, placingDoor, onDoorPlaced, onEditPe
   }, [sel]);
 
   // 适应画面：与导出共用同一套包围盒算法，保证「适应后看到的就是导出的」
-  const fitToContent = useCallback(() => {
+  // 返回 false 表示容器还没量出尺寸（老浏览器/字体加载晚一帧），调用方需要重试
+  const fitToContent = useCallback((): boolean => {
     const wrap = wrapRef.current;
-    if (!wrap) return;
+    if (!wrap) return false;
     const vw = wrap.clientWidth;
     const vh = wrap.clientHeight;
-    if (!vw || !vh) return;
+    if (!vw || !vh) return false;
     const PAD = 40;
     const b = planBounds(plan, project.canvas, { pad: 0 });
     const contentW = Math.max(200, b.maxX - b.minX);
     const contentH = Math.max(200, b.maxY - b.minY);
     // 下限 0.55：再小名牌文字就看不清了，宁可让用户平移查看
     const nextZoom = Math.min(1.15, Math.max(0.55, Math.min((vw - PAD * 2) / contentW, (vh - PAD * 2) / contentH)));
-    if (!Number.isFinite(nextZoom) || nextZoom <= 0) return;
+    if (!Number.isFinite(nextZoom) || nextZoom <= 0) return false;
     useStore.getState().setZoom(nextZoom);
     const nx = PAD - b.minX * nextZoom;
     const ny = PAD - b.minY * nextZoom;
     setPan({ x: Number.isFinite(nx) ? nx : PAD, y: Number.isFinite(ny) ? ny : PAD });
+    return true;
   }, [plan, project.canvas]);
+
+  // 首次量到容器尺寸时补一次自适应：老浏览器 100dvh 失效或字体晚到，挂载时宽高可能是 0，
+  // 若不补这一步，桌子会停在世界坐标 pan=0/zoom=1，直接跑到可视区外（表现为「看不到桌子」）
+  const fittedRef = useRef(false);
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const tryFit = () => {
+      if (fittedRef.current) return;
+      if (fitToContent()) fittedRef.current = true;
+    };
+    tryFit();
+    if (fittedRef.current || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => tryFit());
+    ro.observe(wrap);
+    // 兜底轮询：个别老内核 ResizeObserver 在隐藏容器上不触发
+    let n = 0;
+    const timer = setInterval(() => {
+      tryFit();
+      if (fittedRef.current || ++n > 30) clearInterval(timer);
+    }, 200);
+    return () => { ro.disconnect(); clearInterval(timer); };
+  }, [fitToContent]);
 
   // 桌子数量变化或画布尺寸变化时自动适应（导入名单/批量生成后）
   const layoutKey = `${plan.tables.length}-${zones.length}-${decors.length}-${project.canvas.w}-${project.canvas.h}`;
@@ -883,8 +908,16 @@ export default function Canvas({ captureRef, placingDoor, onDoorPlaced, onEditPe
   }, [layoutKey]);
   useEffect(() => {
     if (!autoFit) return;
-    const id = setTimeout(() => { fitToContent(); setAutoFit(false); }, 30);
-    return () => clearTimeout(id);
+    // 尺寸没量到时重试，不要像原来那样直接把 autoFit 关掉导致再也不自适应
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const run = () => {
+      if (fitToContent()) { setAutoFit(false); return; }
+      if (++tries > 12) { setAutoFit(false); return; }
+      timer = setTimeout(run, 120);
+    };
+    timer = setTimeout(run, 30);
+    return () => clearTimeout(timer);
   }, [autoFit, fitToContent]);
 
   const handleCanvasPointerDown = useCallback((e: React.PointerEvent) => {
