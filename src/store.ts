@@ -351,7 +351,9 @@ export const useStore = create<State & Actions>((set, get) => ({
         t.name = shape === 'stage' ? `舞台 ${existing + i + 1}`
           : shape === 'theater' ? `观众区 ${existing + i + 1}` : `第 ${existing + i + 1} 桌`;
       });
-      p.tables.push(...added);
+      // 批量建桌也要初始化位次，否则名牌只能按座位数组顺序回退成顺时针编号，
+      // 圆桌会出现 2、3、4、5 号位全在同一侧的问题
+      p.tables.push(...added.map((t) => assignRoles(t)));
       // 批量新增后按需扩展画布，保证名牌可见
       const maxRight = Math.max(...p.tables.map((t) => t.x + t.w / 2 + SEAT_OFFSET + 60));
       const maxBottom = Math.max(...p.tables.map((t) => t.y + t.h / 2 + SEAT_OFFSET + 60));

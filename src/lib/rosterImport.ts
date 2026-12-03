@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import type { Person } from '../types';
 
 export interface ParsedPerson {
@@ -199,6 +198,9 @@ export function parseRosterText(text: string): ParsedRoster {
 
 /** 从 docx 文件读取文本（浏览器端解压 XML） */
 export async function readDocxText(file: File): Promise<string> {
+  // jszip 只在导入 Word 时才需要，按需加载，避免进首屏包
+  const m = await import('jszip');
+  const JSZip = (m as unknown as { default?: typeof m }).default ?? m;
   const zip = await JSZip.loadAsync(file);
   const entry = zip.file('word/document.xml');
   if (!entry) throw new Error('docx 缺少 document.xml');

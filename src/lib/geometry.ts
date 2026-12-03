@@ -166,11 +166,28 @@ export function assignRoles(table: TableItem, hostSeatId?: string): TableItem {
 
   const n = table.seats.length;
   const seats = table.seats.map((s) => ({ ...s, role: 'guest' as Seat['role'], etiquette: '' }));
-  for (let k = 0; k < n; k++) {
-    const seat = seats[(hostIdx + k) % n];
-    seat.etiquette = seatLabel(k + 1);
-    if (k === 0) seat.role = 'host';
+
+  // 位次顺序：圆桌必须「左右交替向外」——主位 → 右手 → 左手 → 右手第二 → 左手第二 …
+  // 若直接按顺时针编号，2~5 号位会全堆在桌子一侧，与真实中式礼仪不符。
+  // 长桌/主席台/剧院式的座位数组本身已按（桌首→两侧交替 / 中间→两侧交替 / 前排从左到右）生成，顺序即位次。
+  let order: number[];
+  if (table.shape === 'round') {
+    order = [hostIdx];
+    for (let k = 1; k < n; k++) {
+      const step = Math.ceil(k / 2);
+      const idx = k % 2 === 1
+        ? (hostIdx + step) % n              // 右手边：顺时针下一位
+        : ((hostIdx - step) % n + n) % n;   // 左手边：逆时针下一位
+      order.push(idx);
+    }
+  } else {
+    order = Array.from({ length: n }, (_, k) => (hostIdx + k) % n);
   }
+
+  order.forEach((idx, k) => {
+    seats[idx].etiquette = seatLabel(k + 1);
+    if (k === 0) seats[idx].role = 'host';
+  });
   return { ...table, seats };
 }
 

@@ -1,9 +1,19 @@
-import html2canvas from 'html2canvas';
-import * as XLSX from 'xlsx';
 import type { Person, Plan, ProjectData } from '../types';
 import { parseRosterText, readDocxText, toPeople } from './rosterImport';
 import { boundsSize, planBounds } from './bounds';
 import { useStore } from '../store';
+
+// 重依赖按需加载：html2canvas / xlsx 只在导出/导入时才需要，
+// 打进首屏会让国产系统等老机器解析慢、首帧空白，误以为打不开。
+async function getHtml2Canvas() {
+  const m = await import('html2canvas');
+  const mod = ((m as unknown as { default?: unknown }).default ?? m) as unknown;
+  return mod as typeof import('html2canvas').default;
+}
+async function getXLSX() {
+  const m = await import('xlsx');
+  return ((m as unknown as { default?: typeof m }).default ?? m) as typeof import('xlsx');
+}
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -84,6 +94,7 @@ export async function captureCanvas(node: HTMLElement, name: string): Promise<{ 
       windowHeight: Math.max(h, window.innerHeight),
     };
     // 优先用浏览器自带的 foreignObject 渲染（排版最忠实），失败时回退到 canvas 渲染
+    const html2canvas = await getHtml2Canvas();
     let out = await html2canvas(stage, { ...base, foreignObjectRendering: true });
     if (isBlank(out)) out = await html2canvas(stage, base);
     if (isBlank(out)) out = await html2canvas(stage, { ...base, foreignObjectRendering: false, scale: 1.5 });
@@ -124,7 +135,8 @@ export function exportProject(project: ProjectData) {
   downloadBlob(blob, `${project.name || '宴会'}-座位方案.json`);
 }
 
-export function exportPlanSheet(plan: Plan, people: Person[]) {
+export async function exportPlanSheet(plan: Plan, people: Person[]) {
+  const XLSX = await getXLSX();
   const personMap = new Map(people.map((p) => [p.id, p]));
   const rows: (string | number)[][] = [['桌号', '位次', '姓名', '职务', '单位', '备注']];
   plan.tables.forEach((t) => {
@@ -151,7 +163,8 @@ export function exportPlanSheet(plan: Plan, people: Person[]) {
   XLSX.writeFile(wb, `${plan.name}-座位清单.xlsx`);
 }
 
-export function downloadRosterTemplate() {
+export async function downloadRosterTemplate() {
+  const XLSX = await getXLSX();
   const rows = [
     ['姓名', '职务', '单位', '职级权重', '标签', '备注', '性别'],
     ['张明远', '董事长', '华辰集团', 100, '主宾', '忌辛辣', '男'],
@@ -197,41 +210,30 @@ export async function parseRoster(file: File): Promise<Omit<Person, 'id'>[]> {
     return toPeople(roster);
   }
   // Excel 表格
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const data = new Uint8Array(e.target?.result as ArrayBuffer);
-        const wb = XLSX.read(data, { type: 'array' });
-        const ws = wb.Sheets[wb.SheetNames[0]];
-        const raw = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
-        const people = raw
-          .map((row) => {
-            const name = String(row['姓名'] ?? row['name'] ?? '').trim();
-            if (!name) return null;
-            const title = String(row['职务'] ?? row['title'] ?? '').trim();
-            const tags = String(row['标签'] ?? row['tags'] ?? '')
-              .split(/[,，、]/)
-              .map((t) => t.trim())
-              .filter(Boolean);
-            const genderRaw = String(row['性别'] ?? '').trim();
-            return {
-              name,
-              title,
-              org: String(row['单位'] ?? row['organization'] ?? '').trim(),
-              rank: inferRank(title, row['职级权重'] ?? row['rank']),
-              tags,
-              note: String(row['备注'] ?? row['note'] ?? '').trim(),
-              ...(genderRaw === '男' || genderRaw === '女' ? { gender: genderRaw as '男' | '女' } : {}),
-            };
-          })
-          .filter((p): p is Omit<Person, 'id'> => p !== null);
-        resolve(people);
-      } catch (err) {
-        reject(err);
-      }
-    };
-    reader.onerror = () => reject(new Error('文件读取失败'));
-    reader.readAsArrayBuffer(file);
-  });
+  const XLSX = await getXLSX();
+  const data = new Uint8Array(await file.arrayBuffer());
+  const wb = XLSX.read(data, { type: 'array' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const raw = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
+  return raw
+    .map((row) => {
+      const name = String(row['姓名'] ?? row['name'] ?? '').trim();
+      if (!name) return null;
+      const title = String(row['职务'] ?? row['title'] ?? '').trim();
+      const tags = String(row['标签'] ?? row['tags'] ?? '')
+        .split(/[,，、]/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const genderRaw = String(row['性别'] ?? '').trim();
+      return {
+        name,
+        title,
+        org: String(row['单位'] ?? row['organization'] ?? '').trim(),
+        rank: inferRank(title, row['职级权重'] ?? row['rank']),
+        tags,
+        note: String(row['备注'] ?? row['note'] ?? '').trim(),
+        ...(genderRaw === '男' || genderRaw === '女' ? { gender: genderRaw as '男' | '女' } : {}),
+      };
+    })
+    .filter((p): p is Omit<Person, 'id'> => p !== null);
 }

@@ -203,8 +203,8 @@ export default function PersonPanel({ onAdd, onEdit }: { onAdd: () => void; onEd
       <div className="grid grid-cols-2 gap-1.5 border-t border-line bg-surface p-2.5">
         <button type="button" className="btn" onClick={() => fileRef.current?.click()}><Upload size={13} /> 上传名单</button>
         <button type="button" className="btn" onClick={onAdd}><Plus size={13} /> 手动添加</button>
-        <button type="button" className="btn btn-ghost" onClick={() => downloadRosterTemplate()}><FileSpreadsheet size={13} /> 模板下载</button>
-        <button type="button" className="btn btn-ghost" onClick={() => exportPlanSheet(plan, project.people)}><Download size={13} /> 座位清单</button>
+        <button type="button" className="btn btn-ghost" onClick={async () => { try { await downloadRosterTemplate(); } catch { notify('模板下载失败'); } }}><FileSpreadsheet size={13} /> 模板下载</button>
+        <button type="button" className="btn btn-ghost" onClick={async () => { try { await exportPlanSheet(plan, project.people); } catch { notify('座位清单导出失败'); } }}><Download size={13} /> 座位清单</button>
         <button
           type="button"
           className="btn btn-ghost col-span-2 text-[#b04a3a] hover:bg-[#fbf0ed]"
