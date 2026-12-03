@@ -286,7 +286,7 @@ export const useStore = create<State & Actions>((set, get) => ({
       const plan = currentPlan(d);
       plan.tables = generateTables('round', 3, 320, 260, 8).map((t) => assignRoles(t));
       plan.zones = [{ id: uid(), x: 150, y: 80, w: 340, h: 340, label: '主桌区', color: ZONE_COLORS[0].value, rotation: 0 }];
-      plan.doors = [{ id: uid(), x: 700, y: 700, side: 'bottom', kind: 'double', label: '入口' }];
+      plan.doors = [];
       // 示例直接按职务排好位，打开就能看到效果
       const seats = plan.tables.flatMap((t) => orderedSeats(t));
       [...d.people]
@@ -633,7 +633,7 @@ export const useStore = create<State & Actions>((set, get) => ({
     get().commit((d) => {
       const p = currentPlan(d);
       d.people = people.map((person) => ({ ...person, id: uid() }));
-      if (!p.doors.length) p.doors = [{ id: uid(), x: d.canvas.w / 2, y: d.canvas.h - 40, side: 'bottom', kind: 'double', label: '入口' }];
+      // 不再自动加门：门口只在用户主动放置时出现，避免「凭空多一个门」
       const shape: TableShape = sceneToShape(p.scene);
 
       // 每桌按自身人数自适应桌径，并据此排布网格（避免大小不一的桌子重叠）

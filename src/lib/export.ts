@@ -25,12 +25,34 @@ function downloadBlob(blob: Blob, filename: string) {
 }
 
 /**
- * 导出座位表图片。
+ * 导出座位表。
  * 1. 按「内容包围盒」计算导出区域 —— 桌子拖到画布外也一定入镜，不会截不到；
  * 2. 克隆到页面顶层再截图，避免 overflow:hidden 容器按可视区裁切、缩放导致错位；
- * 3. 2 倍超采样，保证文字清晰。
+ * 3. 3 倍（超清 4 倍）超采样，文字边缘清晰，可直接打印。
  */
-export async function captureCanvas(node: HTMLElement, name: string): Promise<{ w: number; h: number; pixelW: number; pixelH: number }> {
+export type ExportQuality = 'hd' | 'ultra';
+
+export interface ExportInfo {
+  w: number;
+  h: number;
+  pixelW: number;
+  pixelH: number;
+  scale: number;
+  bytes: number;
+}
+
+// 浏览器 canvas 有尺寸/面积上限：单边 12000px、总量 6000 万像素是各内核都比较安全的范围
+const MAX_SIDE = 12000;
+const MAX_PIXELS = 60_000_000;
+
+function pickScale(w: number, h: number, want: number) {
+  const bySide = MAX_SIDE / Math.max(w, h);
+  const byArea = Math.sqrt(MAX_PIXELS / (w * h));
+  return Math.max(1, Math.min(want, bySide, byArea));
+}
+
+/** 把画布内容渲染成一张离屏 canvas（等比包围盒、顶层 stage、无编辑控件） */
+async function renderCanvas(node: HTMLElement, wantScale: number) {
   const st = useStore.getState();
   const plan = st.project.plans.find((p) => p.id === st.project.activePlanId);
   const canvas = st.project.canvas;
@@ -79,8 +101,7 @@ export async function captureCanvas(node: HTMLElement, name: string): Promise<{ 
     el.style.transition = 'none';
   });
 
-  // 2 倍超采样；超大画布降到 1.5 倍，避免超出浏览器 canvas 尺寸上限
-  const scale = w * 2 > 6000 || h * 2 > 6000 ? 1.5 : 2;
+  const scale = pickScale(w, h, wantScale);
 
   try {
     const base = {
@@ -97,20 +118,51 @@ export async function captureCanvas(node: HTMLElement, name: string): Promise<{ 
     const html2canvas = await getHtml2Canvas();
     let out = await html2canvas(stage, { ...base, foreignObjectRendering: true });
     if (isBlank(out)) out = await html2canvas(stage, base);
-    if (isBlank(out)) out = await html2canvas(stage, { ...base, foreignObjectRendering: false, scale: 1.5 });
-    const pixelW = out.width;
-    const pixelH = out.height;
-    await new Promise<void>((resolve) => {
-      out.toBlob((blob) => {
-        if (blob) downloadBlob(blob, name + '-座位表.png');
-        resolve();
-      }, 'image/png');
-    });
-    return { w, h, pixelW, pixelH };
+    if (isBlank(out)) out = await html2canvas(stage, { ...base, foreignObjectRendering: false });
+    return { out, w, h, scale };
   } finally {
     stage.remove();
   }
 }
+
+/** 导出 PNG（默认 3 倍，超清 4 倍；受浏览器上限自动收敛） */
+export async function captureCanvas(node: HTMLElement, name: string, quality: ExportQuality = 'hd'): Promise<ExportInfo> {
+  const { out, w, h, scale } = await renderCanvas(node, quality === 'ultra' ? 4 : 3);
+  const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('图片生成失败');
+  downloadBlob(blob, `${name}-座位表.png`);
+  return { w, h, pixelW: out.width, pixelH: out.height, scale, bytes: blob.size };
+}
+
+/**
+ * 导出 PDF：A3 横版（内容为竖版时自动改竖版），按比例留 8mm 页边距。
+ * 图片以 JPEG 直接嵌入，文字仍是 3 倍采样，打印清晰；jsPDF 按需加载。
+ */
+export async function exportCanvasPdf(node: HTMLElement, name: string): Promise<ExportInfo> {
+  const { out, w, h, scale } = await renderCanvas(node, 3);
+  const dataUrl = out.toDataURL('image/jpeg', 0.95);
+  if (dataUrl.length < 1000) throw new Error('图片生成失败');
+  const { jsPDF } = await import('jspdf');
+
+  const PAGE_W = 420; // A3 长边 mm
+  const PAGE_H = 297;
+  const M = 8;
+  const pdf = new jsPDF({
+    orientation: w >= h ? 'landscape' : 'portrait',
+    unit: 'mm',
+    format: 'a3',
+    compress: true,
+  });
+  const availW = PAGE_W - M * 2;
+  const availH = PAGE_H - M * 2;
+  const k = Math.min(availW / w, availH / h);
+  const drawW = w * k;
+  const drawH = h * k;
+  pdf.addImage(dataUrl, 'JPEG', (PAGE_W - drawW) / 2, (PAGE_H - drawH) / 2, drawW, drawH, undefined, 'FAST');
+  pdf.save(`${name}-座位表.pdf`);
+  return { w, h, pixelW: out.width, pixelH: out.height, scale, bytes: dataUrl.length };
+}
+
 
 /** 判断画布是否几乎全透明（foreignObject 在个别浏览器会产出空图） */
 function isBlank(canvas: HTMLCanvasElement): boolean {

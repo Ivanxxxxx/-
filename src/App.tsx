@@ -116,7 +116,7 @@ export default function App() {
       {modal === 'roster' && <RosterImportModal onClose={() => setModal(null)} />}
 
       {toast && (
-        <div className="pop-in fixed bottom-[96px] left-1/2 z-[200] flex -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-3.5 py-[7px] text-[11.5px] font-medium text-white/95 shadow-pop">
+        <div data-toast className="pop-in fixed bottom-[96px] left-1/2 z-[200] flex -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-3.5 py-[7px] text-[11.5px] font-medium text-white/95 shadow-pop">
           <Info size={12} className="text-white/60" /> {toast}
           <button type="button" onClick={clearToast} className="ml-1 text-white/40 transition hover:text-white"><X size={11} /></button>
         </div>

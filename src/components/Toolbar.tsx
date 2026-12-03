@@ -7,7 +7,7 @@ import type { DoorKind, SceneType, TableShape } from '../types';
 import { CANVAS_COLOR_GROUPS, DOOR_KIND_LABEL, SCENE_DESC, SCENE_LABEL, SHAPE_LABEL, THEME } from '../types';
 import { useStore } from '../store';
 import Popover from './Popover';
-import { captureCanvas, exportProject } from '../lib/export';
+import { captureCanvas, exportCanvasPdf, exportProject } from '../lib/export';
 import { textOn } from '../lib/theme';
 
 interface Props {
@@ -43,17 +43,26 @@ export default function Toolbar({
   const colorBtnRef = useRef<HTMLButtonElement>(null);
   const planBtnRef = useRef<HTMLButtonElement>(null);
   const [capturing, setCapturing] = useState(false);
+  const [exportMenu, setExportMenu] = useState(false);
+  const exportBtnRef = useRef<HTMLButtonElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const plan = project.plans.find((p) => p.id === project.activePlanId)!;
 
-  const handleCapture = async () => {
+  const handleExport = async (kind: 'hd' | 'ultra' | 'pdf') => {
     if (!captureRef.current) return;
+    setExportMenu(false);
     setCapturing(true);
+    const name = project.name || '宴会';
     try {
-      const info = await captureCanvas(captureRef.current, project.name || '宴会');
-      notify(`已导出 ${info.pixelW}×${info.pixelH} 图片，含全部桌子`);
+      if (kind === 'pdf') {
+        const info = await exportCanvasPdf(captureRef.current, name);
+        notify(`已导出 PDF（A3），画面 ${info.pixelW}×${info.pixelH} 像素`);
+      } else {
+        const info = await captureCanvas(captureRef.current, name, kind);
+        notify(`已导出 ${info.pixelW}×${info.pixelH} 图片（${info.scale.toFixed(1)} 倍，${(info.bytes / 1048576).toFixed(1)}MB）`);
+      }
     } catch {
-      notify('截图失败，请重试');
+      notify(kind === 'pdf' ? 'PDF 导出失败，请重试' : '截图失败，请重试');
     } finally {
       setCapturing(false);
     }
@@ -155,9 +164,27 @@ export default function Toolbar({
           <button type="button" className="btn" onClick={loadSample} title="载入一份示例名单与排位"><Sparkles size={13} /> 示例</button>
           <button type="button" className="btn" onClick={() => fileRef.current?.click()}><Upload size={13} /> 导入</button>
           <button type="button" className="btn" onClick={() => exportProject(project)}><FileJson size={13} /> 保存</button>
-          <button type="button" className="btn btn-primary" disabled={capturing} onClick={handleCapture}>
-            <Camera size={13} /> {capturing ? '导出中…' : '导出图片'}
-          </button>
+          <div className="relative shrink-0">
+            <button
+              ref={exportBtnRef}
+              type="button"
+              className="btn btn-primary"
+              disabled={capturing}
+              onClick={() => setExportMenu((v) => !v)}
+              title="导出高清图片或 PDF"
+            >
+              <Camera size={13} /> {capturing ? '导出中…' : '导出'} <ChevronDown size={11} />
+            </button>
+            {exportMenu && (
+              <Popover anchorEl={exportBtnRef.current} onClose={() => setExportMenu(false)} width={252}>
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-mute">导出座位表 · 含全部桌子</div>
+                <MenuItem label="高清图片 PNG（推荐）" hint="3 倍分辨率，适合微信发送、投屏" onClick={() => handleExport('hd')} />
+                <MenuItem label="超清图片 PNG" hint="4 倍分辨率，适合大幅打印（文件较大）" onClick={() => handleExport('ultra')} />
+                <div className="my-1 h-px bg-line" />
+                <MenuItem label="PDF 文档（A3 横版）" hint="按 A3 排版，可直接打印或存档" onClick={() => handleExport('pdf')} />
+              </Popover>
+            )}
+          </div>
         </div>
       </div>
 

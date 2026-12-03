@@ -324,7 +324,7 @@ export function buildSceneTemplate(scene: SceneType): SceneTemplate {
         decor('plant', 60, 1330, 52, 52),
         decor('plant', 1740, 1330, 52, 52),
       ],
-      doors: [{ id: uid(), x: 900, y: 1352, side: 'bottom', kind: 'double', label: '正门' }],
+      doors: [],
       canvas: { w: 1800, h: 1380 },
     };
   }
@@ -339,7 +339,7 @@ export function buildSceneTemplate(scene: SceneType): SceneTemplate {
         decor('podium', 244, 486, 80, 64, '发言台'),
         decor('sign', 1210, 720, 64, 84, '指示牌'),
       ],
-      doors: [{ id: uid(), x: 750, y: 962, side: 'bottom', kind: 'double', label: '入口' }],
+      doors: [],
       canvas: { w: 1500, h: 1000 },
     };
   }
@@ -355,7 +355,7 @@ export function buildSceneTemplate(scene: SceneType): SceneTemplate {
         decor('buffet', 200, 700, 104, 220, '餐台'),
         decor('plant', 1580, 800, 54, 54),
       ],
-      doors: [{ id: uid(), x: 900, y: 1102, side: 'bottom', kind: 'double', label: '入口' }],
+      doors: [],
       canvas: { w: 1800, h: 1150 },
     };
   }
@@ -369,7 +369,7 @@ export function buildSceneTemplate(scene: SceneType): SceneTemplate {
       decor('cake', 1180, 980, 58, 82, '香槟塔'),
       decor('buffet', 1560, 950, 100, 200, '餐台'),
     ],
-    doors: [{ id: uid(), x: 900, y: 1102, side: 'bottom', kind: 'double', label: '入口' }],
+    doors: [],
     canvas: { w: 1800, h: 1150 },
   };
 }

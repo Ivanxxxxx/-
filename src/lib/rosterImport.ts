@@ -30,7 +30,8 @@ const LEVEL_RULES: [RegExp, number][] = [
   [/正国|国家级正职/, 200],
   [/副国|国家级副职/, 190],
   [/正部|部长级/, 180],
-  [/副部/, 170],
+  // "副部长"是部门副职（副厅/正处级），不是"副部级"，必须排除
+  [/副部(?!长)|副部级/, 170],
   [/正厅|正厅级/, 150],
   [/一级巡视员|一巡/, 145],
   [/副厅|副厅级/, 140],
@@ -72,6 +73,49 @@ function collapseSpaces(s: string): string {
   return s.replace(/\s+/g, '').trim();
 }
 
+/** 这些词出现在「姓名」里说明切错了，多半是职务/机构被并进来 */
+const NOT_A_NAME = /(领导|负责人|专员|公司|集团|中心|协会|商会|经理|部长|书记|主席|主任|院长|理事|董事长|总经理|总裁)/;
+
+/**
+ * 拆出「姓名」与「职务」。
+ * 真实名单里两字姓名常用空格撑开、与三字姓名对齐（"陆  军   全国工商联…"），
+ * 直接按 `\s{2,}` 切会让姓名只剩一个字，随后整行被当成姓名
+ * （"陆  军   全国工商联…" → 名牌显示成"陆军全…"）。
+ */
+function splitNameTitle(line: string): { name: string; title: string } {
+  // 1) 制表符分隔（Word 表格复制出来常见）
+  if (line.includes('\t')) {
+    const parts = line.split('\t');
+    const n = collapseSpaces(parts[0]);
+    if (/^[\u4e00-\u9fa5·]{2,4}$/.test(n) && !NOT_A_NAME.test(n)) {
+      return { name: n, title: parts.slice(1).join(' ').trim() };
+    }
+  }
+
+  // 2) 行首姓名段：取前 10 个字内「最后一处连续空白」，其左侧折叠后是 2~4 个汉字。
+  //    "陆··军···全国…" 会在第 2 个空白处命中 → 姓名"陆军"；
+  //    "于为忠···天津…" 命中第 3 个字后 → 姓名"于为忠"。
+  let cut = -1;
+  for (const m of line.slice(0, 14).matchAll(/\s{2,}/g)) {
+    const idx = m.index ?? 0;
+    if (idx > 9) break;
+    const cand = collapseSpaces(line.slice(0, idx));
+    if (/^[\u4e00-\u9fa5·]{2,4}$/.test(cand) && !NOT_A_NAME.test(cand)) cut = idx;
+  }
+  if (cut > 0) {
+    const title = line.slice(cut).trim();
+    if (title) return { name: collapseSpaces(line.slice(0, cut)), title };
+  }
+
+  // 3) 单空格分隔：仅当后半段明显是职务时才拆，避免把「珠海市 领导」这类拆坏
+  const m = line.match(/^([\u4e00-\u9fa5·]{2,4})\s+(.+)$/);
+  if (m && /(长|理|任|席|师|员|监|书|裁|总|部|局|处|科|厅|院|校|行|董|书记|助理|专员|主管|主任|工程师|教授|医生)/.test(m[2])) {
+    return { name: m[1], title: m[2].trim() };
+  }
+
+  return { name: '', title: line };
+}
+
 /** 解析单行：返回 null 表示空行/标题行 */
 function parseLine(raw: string): ParsedPerson | null {
   let line = raw.replace(/\u00a0/g, ' ').trim();
@@ -80,25 +124,9 @@ function parseLine(raw: string): ParsedPerson | null {
   // 桌标题行（如 "1号桌（17人）"）由上层处理
   if (/^\d+\s*号桌/.test(line)) return null;
 
-  let name = '';
-  let title = line;
-
-  if (line.includes('\t')) {
-    const parts = line.split('\t');
-    name = collapseSpaces(parts[0]);
-    title = parts.slice(1).join(' ').trim();
-  } else if (/\s{2,}/.test(line)) {
-    const parts = line.split(/\s{2,}/);
-    name = collapseSpaces(parts[0]);
-    title = parts.slice(1).join(' ').trim();
-  } else {
-    // 单空格分隔：仅当后半段明显是职务时才拆，避免把「珠海市 领导」这类拆坏
-    const m = line.match(/^([\u4e00-\u9fa5·]{2,4})\s+(.+)$/);
-    if (m && /(长|理|任|席|师|员|监|书|裁|总|部|局|处|科|厅|院|校|行|董|书记|助理|专员|主管|主任|工程师|教授|医生)/.test(m[2])) {
-      name = m[1];
-      title = m[2].trim();
-    }
-  }
+  const split = splitNameTitle(line);
+  let name = split.name;
+  let title = split.title;
 
   // 判断是否真的是人名：2-4 个汉字（可含 ·），且不含机构/职务关键词
   const nameLike = /^[\u4e00-\u9fa5·]{2,4}$/.test(name) && !/(领导|负责人|专员|公司|集团|中心|协会|商会|经理|部长|书记|主席|主任|院长|理事)/.test(name);
