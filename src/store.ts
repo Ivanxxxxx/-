@@ -367,7 +367,9 @@ export const useStore = create<State & Actions>((set, get) => ({
     get().commit((d) => {
       const p = currentPlan(d);
       p.tables = p.tables.filter((t) => t.id !== id);
-      p.tables.forEach((t, i) => { t.name = `第 ${i + 1} 桌`; });
+      // 只重排「第 N 桌」这类自动命名的桌子，舞台 / 观众区 / 自定义名称保持不动
+      let n = 0;
+      p.tables.forEach((t) => { if (/^第 \d+ 桌$/.test(t.name)) t.name = `第 ${(n += 1)} 桌`; });
     });
     set({ selectedTableId: null });
   },

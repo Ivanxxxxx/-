@@ -12,52 +12,84 @@ function downloadBlob(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
+/**
+ * 导出座位表图片。
+ * 直接把画布节点克隆到页面顶层再截图：原节点处在 overflow:hidden 的容器里且带缩放，
+ * html2canvas 会按可视区裁切；克隆出去后能得到完整、1:1 的整幅画布。
+ */
 export async function captureCanvas(node: HTMLElement, name: string) {
-  // 截图前临时重置缩放/平移，保证导出的是完整画布而非可视区局部
-  const prevTransform = node.style.transform;
-  const prevWidth = node.style.width;
-  const prevHeight = node.style.height;
-  const w = node.scrollWidth || node.offsetWidth;
-  const h = node.scrollHeight || node.offsetHeight;
-  node.style.transform = 'none';
+  const w = Math.round(node.offsetWidth || node.scrollWidth);
+  const h = Math.round(node.offsetHeight || node.scrollHeight);
+
+  const stage = document.createElement('div');
+  stage.setAttribute('data-export-stage', '');
+  stage.style.cssText = [
+    'position:fixed', 'left:0', 'top:0', 'z-index:-1', 'opacity:1',
+    'width:' + w + 'px', 'height:' + h + 'px', 'overflow:visible',
+    'pointer-events:none', 'background:transparent',
+  ].join(';');
+
+  const clone = node.cloneNode(true) as HTMLElement;
+  clone.style.transform = 'none';
+  clone.style.left = '0px';
+  clone.style.top = '0px';
+  clone.style.width = w + 'px';
+  clone.style.height = h + 'px';
+  stage.appendChild(clone);
+  document.body.appendChild(stage);
+
+  // 导出态清理：不显示位次标签与编辑控件；去掉阴影（html2canvas 会把 boxShadow 画成灰块）
+  clone.querySelectorAll('[data-seat-label],[data-edit-only]').forEach((el) => {
+    (el as HTMLElement).style.display = 'none';
+  });
+  clone.querySelectorAll<HTMLElement>('*').forEach((el) => {
+    if (el.style.boxShadow) el.style.boxShadow = 'none';
+    if (el.style.filter && el.style.filter.includes('drop-shadow')) el.style.filter = 'none';
+    el.style.transition = 'none';
+  });
 
   try {
-    const canvas = await html2canvas(node, {
-      backgroundColor: null,
+    const base = {
+      backgroundColor: null as null,
       scale: 2,
       useCORS: true,
       logging: false,
       width: w,
       height: h,
-      windowWidth: w,
-      windowHeight: h,
-      onclone: (doc) => {
-        // 截图不显示位次标签（1号位/2号位…），只保留姓名与桌子
-        doc.querySelectorAll('[data-seat-label]').forEach((el) => {
-          (el as HTMLElement).style.display = 'none';
-        });
-        // 隐藏编辑态控件（缩放条、拖拽提示、选中手柄）
-        doc.querySelectorAll('[data-edit-only]').forEach((el) => {
-          (el as HTMLElement).style.display = 'none';
-        });
-        // html2canvas 对 boxShadow 渲染有缺陷（会画成灰块），克隆时统一去掉，改用边框保证层次
-        doc.querySelectorAll('[data-capture] *').forEach((el) => {
-          const s = (el as HTMLElement).style;
-          if (s.boxShadow) s.boxShadow = 'none';
-          if (s.filter && s.filter.includes('drop-shadow')) s.filter = 'none';
-        });
-      },
-    });
+      windowWidth: Math.max(w, window.innerWidth),
+      windowHeight: Math.max(h, window.innerHeight),
+    };
+    // 优先用浏览器自带的 foreignObject 渲染（排版最忠实），失败时回退到 html2canvas 的 canvas 渲染
+    let canvas = await html2canvas(clone, { ...base, foreignObjectRendering: true });
+    if (isBlank(canvas)) {
+      canvas = await html2canvas(clone, base);
+    }
     await new Promise<void>((resolve) => {
       canvas.toBlob((blob) => {
-        if (blob) downloadBlob(blob, `${name}-座位表.png`);
+        if (blob) downloadBlob(blob, name + '-座位表.png');
         resolve();
       }, 'image/png');
     });
   } finally {
-    node.style.transform = prevTransform;
-    node.style.width = prevWidth;
-    node.style.height = prevHeight;
+    stage.remove();
+  }
+}
+
+/** 判断画布是否几乎全透明（foreignObject 在个别浏览器会产出空图） */
+function isBlank(canvas: HTMLCanvasElement): boolean {
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = 64;
+    probe.height = 64;
+    const ctx = probe.getContext('2d');
+    if (!ctx) return false;
+    ctx.drawImage(canvas, 0, 0, 64, 64);
+    const data = ctx.getImageData(0, 0, 64, 64).data;
+    let opaque = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 8) opaque += 1;
+    return opaque < 64;
+  } catch {
+    return false;
   }
 }
 

@@ -4,7 +4,7 @@ import {
   Palette, Plus, Redo2, Sparkles, Trash2, Undo2, Upload, ClipboardList, Hash, Boxes,
 } from 'lucide-react';
 import type { DoorKind, SceneType, TableShape } from '../types';
-import { CANVAS_COLORS, DOOR_KIND_LABEL, SCENE_DESC, SCENE_LABEL, SHAPE_LABEL, THEME } from '../types';
+import { CANVAS_COLOR_GROUPS, DOOR_KIND_LABEL, SCENE_DESC, SCENE_LABEL, SHAPE_LABEL, THEME } from '../types';
 import { useStore } from '../store';
 import { captureCanvas, exportProject } from '../lib/export';
 
@@ -201,21 +201,47 @@ export default function Toolbar({
           {colorMenu && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setColorMenu(false)} />
-              <div className="absolute left-0 top-full z-50 mt-1 w-52 rounded-xl border border-stone-200 bg-white p-2 shadow-xl">
-                <div className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-stone-400">画布背景</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {CANVAS_COLORS.map((c) => (
-                    <button
-                      key={c.value}
-                      type="button"
-                      title={c.name}
-                      onClick={() => { setCanvasColor(c.value === THEME.canvasBg ? undefined : c.value); setColorMenu(false); }}
-                      className={`h-7 w-7 rounded-lg border ${(plan.backgroundColor ?? THEME.canvasBg) === c.value ? 'ring-2 ring-accent ring-offset-1' : 'border-stone-300'}`}
-                      style={{ background: c.value }}
-                    />
-                  ))}
+              <div className="absolute left-0 top-full z-50 mt-1 w-[17.5rem] rounded-xl border border-stone-200 bg-white p-2.5 shadow-xl">
+                <div className="flex items-center justify-between px-1 pb-1.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">画布背景色</span>
+                  <button type="button" className="text-[10px] font-medium text-accent hover:underline"
+                    onClick={() => { setCanvasColor(undefined); setColorMenu(false); }}>恢复默认</button>
                 </div>
-                <div className="mt-2 border-t border-stone-100 pt-2 text-[10px] text-stone-400">选中桌子后可单独设置桌子颜色</div>
+                {CANVAS_COLOR_GROUPS.map((g) => (
+                  <div key={g.name} className="mb-2">
+                    <div className="px-1 pb-1 text-[10px] text-stone-400">{g.name}</div>
+                    <div className="flex flex-wrap gap-1.5 px-1">
+                      {g.colors.map((c) => {
+                        const active = (plan.backgroundColor ?? THEME.canvasBg).toLowerCase() === c.value.toLowerCase();
+                        return (
+                          <button
+                            key={c.value}
+                            type="button"
+                            title={c.name}
+                            onClick={() => { setCanvasColor(c.value === THEME.canvasBg ? undefined : c.value); setColorMenu(false); }}
+                            className={`relative h-7 w-7 rounded-lg border transition hover:scale-110 ${active ? 'ring-2 ring-accent ring-offset-1' : 'border-stone-300/80'}`}
+                            style={{ background: c.value }}
+                          >
+                            {active && <span className="absolute inset-0 flex items-center justify-center text-[10px] text-white drop-shadow">✓</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                <div className="mt-1 flex items-center justify-between border-t border-stone-100 px-1 pt-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-[11px] text-stone-600">
+                    <input
+                      type="color"
+                      value={plan.backgroundColor ?? THEME.canvasBg}
+                      onChange={(e) => setCanvasColor(e.target.value)}
+                      className="h-6 w-9 cursor-pointer rounded border border-stone-200 bg-white p-0"
+                      title="任意取色"
+                    />
+                    自定义取色
+                  </label>
+                  <span className="text-[10px] text-stone-400">桌面与名牌自动适配</span>
+                </div>
               </div>
             </>
           )}

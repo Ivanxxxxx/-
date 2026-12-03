@@ -229,16 +229,53 @@ export const TABLE_COLORS: { name: string; top: string; bottom: string; border: 
   { name: '灰紫', top: '#efecf4', bottom: '#ddd7e6', border: '#9286a6' },
   { name: '香槟金', top: '#f7ecd6', bottom: '#e8d3ad', border: '#b99660' },
   { name: '宴会红', top: '#f7e5e2', bottom: '#e9cbc7', border: '#b9857e' },
+  { name: '胡桃木', top: '#d8b78e', bottom: '#bd9668', border: '#8d6c44' },
+  { name: '石墨灰', top: '#c9ccd1', bottom: '#aeb2b8', border: '#787d84' },
 ];
 
-/** 画布背景可选颜色 */
-export const CANVAS_COLORS: { name: string; value: string }[] = [
-  { name: '暖灰', value: '#dcd9d0' },
-  { name: '冷白', value: '#eef0f2' },
-  { name: '浅蓝', value: '#dde6ef' },
-  { name: '米黄', value: '#eee6d6' },
-  { name: '墨绿', value: '#2f3a35' },
-  { name: '深灰', value: '#33363a' },
+/** 画布背景色板：按浅色 / 深色 / 彩色分组，另可自定义取色 */
+export const CANVAS_COLOR_GROUPS: { name: string; colors: { name: string; value: string }[] }[] = [
+  {
+    name: '浅色场地',
+    colors: [
+      { name: '暖灰', value: '#dcd9d0' },
+      { name: '瓷白', value: '#f5f4f0' },
+      { name: '冷白', value: '#eef0f2' },
+      { name: '米黄', value: '#eee6d6' },
+      { name: '沙金', value: '#ecdfc4' },
+      { name: '雾蓝', value: '#dde6ef' },
+      { name: '青瓷', value: '#d9e8e4' },
+      { name: '苔绿', value: '#e2ebe0' },
+      { name: '藕荷', value: '#ece4ec' },
+      { name: '樱粉', value: '#f6e4e2' },
+      { name: '浅杏', value: '#f7ecdd' },
+      { name: '淡紫', value: '#e7e5f3' },
+    ],
+  },
+  {
+    name: '深色场地',
+    colors: [
+      { name: '墨黑', value: '#1c1d20' },
+      { name: '深灰', value: '#33363a' },
+      { name: '墨绿', value: '#2c3a33' },
+      { name: '深蓝', value: '#1e2a38' },
+      { name: '夜幕', value: '#232733' },
+      { name: '酒红', value: '#3a2429' },
+      { name: '深棕', value: '#3a2f26' },
+      { name: '藏青', value: '#1b2436' },
+    ],
+  },
+  {
+    name: '彩色场地',
+    colors: [
+      { name: '雾霾蓝', value: '#b9c8d6' },
+      { name: '灰豆绿', value: '#b8c6b2' },
+      { name: '陶土', value: '#d8b8a8' },
+      { name: '灰紫', value: '#c7bfd4' },
+    ],
+  },
 ];
+
+export const CANVAS_COLORS: { name: string; value: string }[] = CANVAS_COLOR_GROUPS.flatMap((g) => g.colors);
 
 export const uid = () => Math.random().toString(36).slice(2, 10);

@@ -10,3 +10,5 @@ test-floorplan*
 *.local
 
 .workbuddy/
+
+.qa/

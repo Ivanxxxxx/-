@@ -88,10 +88,17 @@ function parseLine(raw: string): ParsedPerson | null {
     const parts = line.split('\t');
     name = collapseSpaces(parts[0]);
     title = parts.slice(1).join(' ').trim();
-  } else if (/\s{3,}/.test(line)) {
-    const parts = line.split(/\s{3,}/);
+  } else if (/\s{2,}/.test(line)) {
+    const parts = line.split(/\s{2,}/);
     name = collapseSpaces(parts[0]);
     title = parts.slice(1).join(' ').trim();
+  } else {
+    // 单空格分隔：仅当后半段明显是职务时才拆，避免把「珠海市 领导」这类拆坏
+    const m = line.match(/^([\u4e00-\u9fa5·]{2,4})\s+(.+)$/);
+    if (m && /(长|理|任|席|师|员|监|书|裁|总|部|局|处|科|厅|院|校|行|董|书记|助理|专员|主管|主任|工程师|教授|医生)/.test(m[2])) {
+      name = m[1];
+      title = m[2].trim();
+    }
   }
 
   // 判断是否真的是人名：2-4 个汉字（可含 ·），且不含机构/职务关键词
@@ -133,6 +140,14 @@ function parseLine(raw: string): ParsedPerson | null {
   };
 }
 
+/** 判断某行是否是「名单标题」而非人名：含场馆/宴请/日期等关键词，且不像「姓名 + 职务」 */
+function isTitleLine(line: string): boolean {
+  if (line.includes('\t')) return false;
+  if (/^[\u4e00-\u9fa5·]{2,4}\s{2,}/.test(line)) return false;
+  return /(名单|晚宴|午宴|宴会|餐会|会议|座谈会|议程|安排表|签到表|人员表|嘉宾表)/.test(line)
+    && !/(董事长|总经理|总裁|主席|书记|部长|局长|市长|主任|总监|经理|处长|厅长|院长|校长)/.test(line);
+}
+
 /** 从纯文本（每行一段）解析名单 */
 export function parseRosterText(text: string): ParsedRoster {
   const lines = text.split(/\r?\n/);
@@ -152,7 +167,8 @@ export function parseRosterText(text: string): ParsedRoster {
       continue;
     }
 
-    if (!title && !/号桌/.test(line)) {
+    // 名单标题（如「7日红树林厅晚餐名单」）：只在尚未出现任何桌子、且整行明显是标题时识别
+    if (!title && !tables.length && !current && isTitleLine(line)) {
       title = line;
       continue;
     }
