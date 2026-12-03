@@ -41,6 +41,7 @@ export default function Toolbar({
   const [clearMenu, setClearMenu] = useState(false);
   const clearBtnRef = useRef<HTMLButtonElement>(null);
   const colorBtnRef = useRef<HTMLButtonElement>(null);
+  const planBtnRef = useRef<HTMLButtonElement>(null);
   const [capturing, setCapturing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const plan = project.plans.find((p) => p.id === project.activePlanId)!;
@@ -102,38 +103,37 @@ export default function Toolbar({
           title="宴会名称"
         />
 
-        <div className="relative shrink-0">
+        <div className="shrink-0">
           <button
+            ref={planBtnRef}
             type="button"
             className="flex h-[30px] max-w-[190px] items-center gap-1 rounded-[9px] border border-line bg-surface-2 px-2 text-[11px] font-medium text-ink-soft transition hover:border-line-strong hover:text-ink"
             onClick={() => setPlanMenu((v) => !v)}
+            title="切换方案"
           >
             <span className="truncate">{plan.name}</span>
             <span className="shrink-0 rounded bg-[#efece4] px-1 text-[9px] text-ink-mute">{SCENE_LABEL[plan.scene]}</span>
             <ChevronDown size={12} className="shrink-0 text-ink-mute" />
           </button>
           {planMenu && (
-            <>
-              <div className="fixed inset-0 z-40" onClick={() => setPlanMenu(false)} />
-              <div className="pop-in absolute left-0 top-full z-50 mt-1.5 w-72 overflow-hidden rounded-xl border border-line bg-surface p-1.5 shadow-pop">
-                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-mute">方案列表 · {project.plans.length}</div>
-                {project.plans.map((p) => (
-                  <div key={p.id} className={`group flex items-center gap-1 rounded-lg px-2 py-1.5 text-[12px] ${p.id === plan.id ? 'bg-accent-soft text-accent' : 'text-ink-soft hover:bg-surface-2'}`}>
-                    <button type="button" className="flex-1 truncate text-left" onClick={() => { switchPlan(p.id); setPlanMenu(false); }}>
-                      {p.name} <span className="ml-1 text-[10px] text-ink-mute">{SCENE_LABEL[p.scene]}</span>
-                    </button>
-                    <button type="button" title="重命名" className="hidden text-ink-mute hover:text-accent group-hover:block" onClick={() => { const name = window.prompt('方案名称', p.name); if (name?.trim()) renamePlan(p.id, name.trim()); }}>
-                      <PencilIcon />
-                    </button>
-                    <button type="button" title="复制" className="hidden text-ink-mute hover:text-accent group-hover:block" onClick={() => duplicatePlan(p.id)}><Copy size={12} /></button>
-                    <button type="button" title="删除" className="hidden text-ink-mute hover:text-red-500 group-hover:block" onClick={() => deletePlan(p.id)}><Trash2 size={12} /></button>
-                  </div>
-                ))}
-                <button type="button" className="mt-1 flex w-full items-center gap-1.5 rounded-lg border-t border-line px-2 py-2 text-[12px] font-medium text-accent hover:bg-surface-2" onClick={() => { onNewPlan(); setPlanMenu(false); }}>
-                  <Plus size={12} /> 新建方案
-                </button>
-              </div>
-            </>
+            <Popover anchorEl={planBtnRef.current} onClose={() => setPlanMenu(false)} width={288} scroll>
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-mute">方案列表 · {project.plans.length}</div>
+              {project.plans.map((p) => (
+                <div key={p.id} className={`group flex items-center gap-1 rounded-lg px-2 py-1.5 text-[12px] ${p.id === plan.id ? 'bg-accent-soft text-accent' : 'text-ink-soft hover:bg-surface-2'}`}>
+                  <button type="button" className="flex-1 truncate text-left" onClick={() => { switchPlan(p.id); setPlanMenu(false); }}>
+                    {p.name} <span className="ml-1 text-[10px] text-ink-mute">{SCENE_LABEL[p.scene]}</span>
+                  </button>
+                  <button type="button" title="重命名" className="hidden text-ink-mute hover:text-accent group-hover:block" onClick={() => { const name = window.prompt('方案名称', p.name); if (name?.trim()) renamePlan(p.id, name.trim()); }}>
+                    <PencilIcon />
+                  </button>
+                  <button type="button" title="复制" className="hidden text-ink-mute hover:text-accent group-hover:block" onClick={() => duplicatePlan(p.id)}><Copy size={12} /></button>
+                  <button type="button" title="删除" className="hidden text-ink-mute hover:text-red-500 group-hover:block" onClick={() => deletePlan(p.id)}><Trash2 size={12} /></button>
+                </div>
+              ))}
+              <button type="button" className="mt-1 flex w-full items-center gap-1.5 rounded-lg border-t border-line px-2 py-2 text-[12px] font-medium text-accent hover:bg-surface-2" onClick={() => { onNewPlan(); setPlanMenu(false); }}>
+                <Plus size={12} /> 新建方案
+              </button>
+            </Popover>
           )}
         </div>
 
